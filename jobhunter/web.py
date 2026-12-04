@@ -31,6 +31,8 @@ from . import impact
 from . import insights
 from . import offers
 from . import payrange
+from . import phone
+from . import qr
 from . import scoring_help
 from . import skillpick
 from . import skills as sk
@@ -218,7 +220,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{learn.CSS}{week.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -1002,6 +1004,39 @@ def skills_page(p, scope="active", days=0, flash=""):
                  f"jobs that don't fit one are under Other.</p>{study}")
 
 
+def phone_post(path, form):
+    """Phone access settings (on this computer only). Returns the message to show."""
+    home = config.home()
+    d = phone.load(home)
+    pw = (form.get("password") or [""])[0]
+    if path in ("/phone/on", "/phone/settings"):
+        if pw:
+            bad = phone.password_problem(pw)
+            if bad:
+                return bad
+            d["password"] = phone.hash_password(pw)
+            d["devices"] = []          # a new password signs every phone out
+        elif not (d.get("password") or {}).get("hash"):
+            return "Set a password first."
+        if path == "/phone/settings":
+            phone.save(home, d)
+            return "Password changed. Phones will ask for the new one."
+        d["enabled"] = True
+        phone.save(home, d)
+        err = phone.start(Handler, QuietHTTPServer)
+        return err or "Phone access is on. If your computer asks about the firewall, allow private (home) networks only."
+    if path == "/phone/off":
+        d["enabled"] = False
+        phone.save(home, d)
+        phone.stop()
+        return "Phone access is off."
+    if path == "/phone/forget":
+        d["devices"] = []
+        phone.save(home, d)
+        return "All phones are signed out."
+    return "Unknown action."
+
+
 def offer_jobs():
     """Jobs you might get an offer from, for "Start from a job" on the Offer Evaluation page."""
     return db().execute("SELECT id, company, title, status FROM jobs WHERE status IN ('offer','interview','applied') "
@@ -1287,10 +1322,48 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", to)
         self.end_headers()
 
+    def _gate_reply(self, gate):
+        code, body, headers = gate
+        data = body.encode("utf-8")
+        self.send_response(code)
+        for k, v in headers.items():
+            self.send_header(k, v)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _lan(self):
+        """True when the request came in on the home-network address (phone access), not 127.0.0.1."""
+        return bool(getattr(self.server, "lan", False))
+
+    def _phone_login(self, raw):
+        """Sign-in form on the home-network address."""
+        if phone.locked():
+            return self._send(phone.login_page(locked_out=True), 429)
+        pw = urllib.parse.parse_qs(raw).get("password", [""])[0]
+        if not phone.check_password(phone.load(config.home()), pw):
+            phone.note_fail()
+            return self._send(phone.login_page("That password isn't right."), 401)
+        tok = phone.new_device(config.home(), self.headers.get("User-Agent", ""))
+        self.send_response(303)
+        self.send_header("Set-Cookie", f"{phone.COOKIE}={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+        self.send_header("Location", "/")
+        self.end_headers()
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         g = lambda k, d="": q.get(k, [d])[0]
+        if self._lan():
+            gate = phone.gate(self, config.home(), "GET", u.path)
+            if gate:
+                return self._gate_reply(gate)
+            if u.path == "/phone/login":
+                return self._send(phone.login_page())
+        elif u.path == "/phone/login":
+            return self._redirect("/phone")
         p = config.load_profile()
         if u.path in ("/welcome", "/setup") or p is None:
             if p is None and u.path not in ("/", "/welcome", "/setup", "/settings", "/how", "/skills", "/skills/pick",
@@ -1354,6 +1427,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if u.path == "/phone" and IN_DOCKER:
+            return self._send(shell("Use on my phone", "<h2>Use on my phone</h2><p>Phone access isn't available when "
+                                    "Job Hunter runs in Docker. Install it normally to use it on your phone.</p>",
+                                    page="phone"))
+        if u.path == "/phone":
+            return self._send(shell("Use on my phone", phone.page(config.home(), lambda t: qr.svg(t, 200), g("m")),
+                                    page="phone"))
         if u.path == "/glossary":
             return self._send(shell("Glossary", glossary.body(), page="glossary"))
         if u.path == "/summary":
@@ -1391,9 +1471,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         # Only accept posts from this page, so other websites can't drive the app.
         origin = self.headers.get("Origin") or self.headers.get("Referer") or ""
-        if origin and not origin.startswith((f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")):
-            return self._send("Forbidden", 403)
         n = int(self.headers.get("Content-Length", 0))
+        if self._lan():
+            gate = phone.gate(self, config.home(), "POST", self.path)
+            if gate:
+                if n <= backup.MAX_UPLOAD:
+                    self.rfile.read(n)
+                return self._gate_reply(gate)
+            if origin and not phone.origin_ok(self, origin):
+                return self._send("Forbidden", 403)
+            if self.path == "/phone/login":
+                return self._phone_login(self.rfile.read(min(n, 4096)).decode("utf-8", "replace"))
+        elif origin and not origin.startswith((f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")):
+            return self._send("Forbidden", 403)
         if self.path == "/backup/restore":
             return self._restore(origin, n)
         if n > MAX_UPLOAD:
@@ -1463,6 +1553,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._add_job(p, g)
         if self.path in ("/saved/add", "/saved/use", "/saved/delete"):
             return self._saved_search(p, g)
+        if self.path.startswith("/phone/"):
+            return self._redirect("/phone", phone_post(self.path, form))
         if self.path.startswith("/offers/"):
             return self._redirect("/offers", offers_post(self.path, form))
         if self.path == "/company/lookup":
@@ -1598,6 +1690,8 @@ class Handler(BaseHTTPRequestHandler):
             set_interview(con, jid, stage, now=now)
             return self._redirect(back, f"Set the round to {stage}." if stage else "Cleared the round.")
         action, msg = g("do"), ""
+        if self._lan() and action == "fill":
+            return self._send(phone.PC_ONLY_PAGE, 403)     # pre-fill opens a browser on the computer
         if action in STATUSES:
             set_status(con, jid, action, now)
             msg = {"applied": "Marked as applied. Job Hunter will remind you to follow up in a week.",
@@ -1869,6 +1963,8 @@ def unused_resume_path(filename):
 
 def serve(open_browser=True):
     srv = QuietHTTPServer((BIND, PORT), Handler)
+    if not IN_DOCKER:       # a container has no home-network address of its own to offer phones
+        phone.autostart(config.home(), Handler, QuietHTTPServer)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Job Hunter is running at {url}  (press Ctrl+C to stop)")
     if open_browser and not IN_DOCKER:

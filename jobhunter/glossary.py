@@ -132,6 +132,9 @@ SECTIONS = [
         ("Fit gain", "Skills heat map page",
          "Roughly how much your Fit would rise if you added a skill or earned a certification: on the jobs that ask for "
          "it, on average across all jobs, and how many more jobs would reach Good or Strong."),
+        ("Use on my phone", "Help menu",
+         "Open Job Hunter on your phone over your home Wi-Fi with a password. Off until you turn it on; your jobs stay "
+         "on your computer and nothing goes through the internet. Pre-fill, My profile and backups only work on the computer."),
         ("Company notes", "Job page, Applied and Interview jobs",
          "Your notes about a company, kept across all its jobs and interview rounds."),
         ("Weekly goal", "Top of the Jobs page", "How many applications you aim for each week (weeks start Monday)."),
