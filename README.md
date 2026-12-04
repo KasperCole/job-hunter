@@ -162,7 +162,7 @@ TZ=Europe/Berlin
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-`TZ` is your time zone, so dates and "Posted 5h ago" are right. `ANTHROPIC_API_KEY` turns on Claude-written cover letters. The app is published on `127.0.0.1` only, so other computers can't reach it. In Docker, **Pre-fill application** shows a note instead of opening a browser.
+`TZ` is your time zone, so dates and "Posted 5h ago" are right. `ANTHROPIC_API_KEY` turns on Claude-written cover letters. The app is published on `127.0.0.1` only, so other computers can't reach it. In Docker, **Pre-fill application** shows a note instead of opening a browser. **Use on my phone** isn't available in Docker.
 
 To copy your data out, use **Backup and restore** in the Help menu, or run `docker cp job-hunter:/data ./my-data-copy`.
 
@@ -195,6 +195,7 @@ or set the `JOBHUNTER_HOME` environment variable.
 - **Offer Evaluation** (**Offers** in the top menu). Enter each offer's pay, benefits and commute and compare them side by side: gas (miles / MPG x this week's price from the U.S. Energy Information Administration, or one you type), wear and tear per mile, tolls, parking, transit fares and other costs, plus commute hours. It shows each offer's yearly value and its real hourly pay with commuting hours counted. **Look up distance** gets driving miles and minutes from OpenStreetMap, only when you click it. Stored in `my-data/offers.json`.
 - **Fit gain.** The Skills page shows roughly how much your Fit would rise if you added each missing skill or earned each certification in the study plan: the gain on the jobs that ask for it, the average across all jobs, and how many more jobs would reach Good or Strong.
 - **Morning digest** (Help > Morning digest). After the morning search, the best new matches go to `my-data/digest.html`, a notification on Windows, and optionally an email to the address in My profile (only that one). The email needs an app password in `my-data/digest_password.txt` (never backed up, restored or committed); the page has the steps.
+- **Use on my phone** (Help > Use on my phone). Off by default. Turn it on with a password and Job Hunter also answers on this computer's home-network address (port 8766, or `JOBHUNTER_PHONE_PORT`), with the link and a QR code on the page. Each phone asks for the password once and is then remembered; **Sign out all phones** or a new password forgets them. Only private addresses (192.168.x.x, 10.x.x.x, 172.16-31.x.x) are used, five wrong passwords lock sign-in for 15 minutes, and pre-fill, My profile, uploads, backup and restore, API keys and these settings stay on the computer. The password is stored only as a salted hash in `my-data/phone.json`, which is never backed up. The connection on your Wi-Fi is plain http, so use it only on a network you trust. If your firewall asks, allow private (home) networks only.
 - **Study plan.** Under the skills heat map, each missing skill gets free courses and the certification that proves it, with rough cost and time, plus the certifications that cover the most of your jobs. **Done: I have it now** ticks the skill in your checklist. The catalog is in `jobhunter/learn.py`; pull requests that add resources for more fields are welcome.
 
 ## Commands
