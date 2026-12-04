@@ -16,3 +16,5 @@ offers.json
 digest.json
 digest.html
 digest_password.txt
+# Phone access settings (password hash, remembered phones)
+phone.json
