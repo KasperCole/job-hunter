@@ -274,6 +274,7 @@ HELP_MENU = ('<details class="navmenu" data-tour="help"><summary>Help</summary><
              '<a href="/glossary"><b>Glossary</b><small>What every score, tag and button means, on a sample job</small></a>'
              '<a href="/summary"><b>Weekly summary</b><small>Last week\'s applications and replies, and what\'s coming up</small></a>'
              '<a href="/digest"><b>Morning digest</b><small>The best new matches after the morning search, as a notification or email to you</small></a>'
+             '<a href="/phone"><b>Use on my phone</b><small>Open Job Hunter on your phone over your home Wi-Fi</small></a>'
              '<a href="/backup"><b>Backup and restore</b><small>Save all your jobs and settings to one file, or put a backup back</small></a>'
              '</div></details>')
 
