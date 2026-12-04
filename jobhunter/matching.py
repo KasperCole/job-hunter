@@ -76,7 +76,8 @@ def score_job(j, profile, rlow):
     reasons = []
     loc_pts = 0
     if wp == "remote":
-        if not remote_ok_for(j.get("location"), s.get("remote_country") or "US"):
+        if not remote_ok_for(j.get("location"), s.get("remote_country") or "US", j.get("title") or "",
+                             j.get("description") or ""):
             return None
         reasons.append("remote")
     else:

@@ -244,7 +244,7 @@ def finish_step(p):
 <li><b>Skills:</b> {len(p.get("skills") or [])} ({esc(", ".join(sk.display(x) for x in (p.get("skills") or [])[:10]))}{"…" if len(p.get("skills") or []) > 10 else ""})</li>
 </ul>
 <p class="mute">Next, check your contact details in My profile (they fill in applications), then search. The first
-search takes a minute or two. Job Hunter fills in applications for you to check, and you always click Submit yourself.</p>
+search takes a few minutes, and matches show up as each job board answers. Job Hunter fills in applications for you to check, and you always click Submit yourself.</p>
 <form method="post" action="/welcome/finish" class="btns">
 <button class="p" name="then" value="search">Finish and search for jobs</button>
 <button name="then" value="profile">Finish and check My profile</button></form></div>"""

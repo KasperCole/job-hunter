@@ -7,7 +7,7 @@ It runs on your own computer. Your resume and everything else it learns about yo
 ## What it does
 
 1. **Reads your resume** (Word, PDF or text). It finds your name and contact details, city, recent job titles, years of experience, skills and achievements. A short setup walkthrough shows what it found so you can fix anything it got wrong, name each of your resumes, and choose the jobs you want.
-2. **Searches for jobs** using your job titles as keywords. You choose **Remote**, **Hybrid**, **On-site** or any mix, plus your area (for example "New York, NY"). Hybrid and on-site jobs are only kept if they're in your metro area. Remote jobs are only kept if they're open to people in your country.
+2. **Searches for jobs** using your job titles as keywords. You choose **Remote**, **Hybrid**, **On-site** or any mix, plus your area (for example "New York, NY"). Hybrid and on-site jobs are only kept if they're in your metro area. Remote jobs are only kept if they're open to people in your country: a job is dropped when its location, its title ("Support Engineer - India") or a line like "must be based in the UK" names another country or a city outside it.
 3. **Scores every job two ways:**
    - **Match** (0 to 100): how well the job fits what you're looking for, based on title, skills, pay, location and level.
    - **Fit** (0 to 100): the share of the skills the listing asks for that are on your resume. The skills you're missing are listed, which is useful for deciding what to learn next.
@@ -103,7 +103,7 @@ Your browser opens the app at `http://127.0.0.1:8765`.
 
    When you update a resume later, click **Resumes** at the top of the app and use **Upload new version**. The old file is kept, its name and the jobs it's used for stay the same, and jobs waiting for review are scored again.
 2. **Check your profile.** Fix your contact details if needed (they fill in applications), and set your **Pay range**: drag the two handles ($0 to $300k a year), or type an exact amount like `72500` or `72.5k` in Minimum or Maximum and the slider jumps to it. Leave Maximum blank for no maximum. Save. The range is the one place Job Hunter takes your pay from: it hides jobs that pay below your minimum or start above your maximum, counts toward Match, and is the desired salary that pre-fill types into applications.
-3. **Click "Search for new jobs".** The button is at the top of every page. The first search takes a minute or two, and you can keep using the app while it runs.
+3. **Click "Search for new jobs".** The button is at the top of every page. A bar shows how many job boards have been checked, and new matches show up in the list as each board answers (the list reloads by itself, but not while you're typing). Most matches arrive in the first minute; the whole search takes up to about 4 minutes. You can keep using the app while it runs. See [Why a search takes a few minutes](#why-a-search-takes-a-few-minutes).
 4. **Review your matches.** Filter by Remote / Hybrid / On-site and by Fit. Open a job to read and edit its cover letter.
 5. **Click "Pre-fill application".** A browser window opens with the form filled in. Answer anything left blank, check everything, and click Submit. Then click **Mark applied**.
 
@@ -139,6 +139,33 @@ Create an API key at [console.anthropic.com](https://console.anthropic.com/), th
 
 Each letter costs a few cents. Without a key, you get template letters, which cost nothing.
 
+## Why a search takes a few minutes
+
+Job Hunter asks about 150 job boards for new listings, several at a time. Most answer within seconds, which is why most matches show up in the first minute. The slow part is the Workday career sites (most banks and many large companies use Workday): Workday turns away apps that ask too quickly, so Job Hunter checks only 4 Workday sites at a time, pauses briefly between requests, and opens at most 8 job pages per site (other matches are kept from the search results). Workday sites get about 2½ minutes in all. Any not reached by then are skipped and come up in a random order next time, so they all get checked over a few searches. Every request gives up after 15 seconds. From outside the US each request takes longer, so more Workday sites may be skipped on each search.
+
+## Run it in Docker (optional)
+
+Installing Job Hunter normally (above) is the easiest way, and the only way **pre-fill** works: pre-fill opens a browser window on your screen, which a container doesn't have. Docker is handy if you already use it or want to keep Job Hunter running on a home server. Everything else works the same.
+
+With [Docker](https://docs.docker.com/get-docker/) installed, open a terminal in the project folder and run:
+
+```
+docker compose up -d
+```
+
+Then open `http://localhost:8765`. Your profile, resumes and jobs are kept in a Docker volume called `jobhunter-data`, so they survive updates. To update, download the new version and run `docker compose up -d --build`. To stop, run `docker compose down` (add `-v` only if you also want to delete your data).
+
+Optional settings go in a file called `.env` next to `docker-compose.yml` (it's never committed):
+
+```
+TZ=Europe/Berlin
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+`TZ` is your time zone, so dates and "Posted 5h ago" are right. `ANTHROPIC_API_KEY` turns on Claude-written cover letters. The app is published on `127.0.0.1` only, so other computers can't reach it. In Docker, **Pre-fill application** shows a note instead of opening a browser.
+
+To copy your data out, use **Backup and restore** in the Help menu, or run `docker cp job-hunter:/data ./my-data-copy`.
+
 ## Several people on one computer
 
 Each person's data lives in its own folder. By default it's `my-data/` inside the app folder. To keep separate profiles, start the app with a different folder for each person:
@@ -152,6 +179,7 @@ or set the `JOBHUNTER_HOME` environment variable.
 ## Staying on track
 
 - **Posted within and freshness.** The New and Saved tabs show jobs posted in the last 7 days by default; the **Posted within** buttons switch to 24 hours, 3, 14 or 30 days, or any time (set `"posted_within_days"` in profile.json to change the default). Each job has a freshness tag (Fresh, Recent, Aging, Old, with roughly when it was posted: hours in the first day, like "Posted 5h ago", then days, like "Posted 3 days ago"; it says "Found" when the site gives no date). **Sort by: Freshest** puts the newest first, and **Apply now** sorts by the average of Match and Freshness, so the best recent matches come first.
+- **Live search progress.** While **Search for new jobs** runs, the banner shows how many job boards have been checked, a progress bar, the board that just answered and how many new matches so far. Each board's matches are saved as soon as it answers, so jobs show up in the list while the rest are still being searched.
 - **New since yesterday.** Jobs found in the last 24 hours have a **New** tag, and the top of the Jobs page says how many there are (click it to see only those).
 - **Morning search.** On Windows, the **Morning search** box on the Jobs page sets up a scheduled task that runs `python main.py morning` every day at the time you pick. It searches quietly in the background, even when the app is closed, and logs to `my-data/morning.log`. If the computer is off at that time, it runs when you next log in. On a Mac or Linux the box shows a `crontab` line to add instead. It only searches and scores; it never applies.
 - **Weekly goal.** The Jobs and Progress pages show this week's applications against your goal (a bar with a dashed goal line) and the last 8 weeks as columns with the goal line across them.

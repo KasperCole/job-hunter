@@ -1,0 +1,11 @@
+.git
+.github
+my-data
+backups
+tests
+**/__pycache__
+*.pyc
+.env
+*.log
+digest_password.txt
+phone.json

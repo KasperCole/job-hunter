@@ -11,6 +11,7 @@ import concurrent.futures as cf
 import datetime as dt
 import html
 import json
+import random
 import re
 import threading
 import time
@@ -24,7 +25,7 @@ from .resume import US_STATES
 from .matching import title_score
 
 
-def http_json(url, timeout=25, headers=None):
+def http_json(url, timeout=15, headers=None):
     h = {"User-Agent": UA, "Accept": "application/json"}
     h.update(headers or {})
     req = urllib.request.Request(url, headers=h)
@@ -360,8 +361,18 @@ def src_ashby(board):
 
 # Workday answers too many requests at once with HTTP 429, dropped connections and even failed name lookups,
 # so only a few Workday sites are searched at the same time and each waits a moment between requests.
-WORKDAY_AT_ONCE = threading.BoundedSemaphore(3)
-WORKDAY_GAP = 0.8               # seconds between requests to the same Workday site
+# Workday is what makes a search slow (each site is a search per title plus a page per matching job), so
+# each site opens at most WORKDAY_DETAILS job pages, and Workday as a whole gets SEARCH_BUDGET seconds:
+# sites not reached by then are skipped this time (the order is shuffled, so others get checked next time).
+WORKDAY_AT_ONCE = threading.BoundedSemaphore(4)
+WORKDAY_GAP = 0.5               # seconds between requests to the same Workday site
+WORKDAY_TERMS = 5               # search terms used per Workday site
+WORKDAY_DETAILS = 8             # job pages opened per Workday site; the rest are kept from the search result
+SEARCH_BUDGET = 150             # seconds before slow sources are skipped or cut short
+
+
+class Skipped(Exception):
+    """A source that wasn't checked because the search ran out of time."""
 
 
 def _retryable(e):
@@ -370,7 +381,7 @@ def _retryable(e):
     return isinstance(e, (urllib.error.URLError, ConnectionError, TimeoutError))
 
 
-def workday_request(url, payload=None, timeout=25, tries=4, sleep=time.sleep):
+def workday_request(url, payload=None, timeout=15, tries=4, sleep=time.sleep):
     """GET (or POST payload) JSON from a Workday site, waiting and trying again when it says it's busy."""
     for attempt in range(tries):
         data = json.dumps(payload).encode() if payload is not None else None
@@ -387,10 +398,10 @@ def workday_request(url, payload=None, timeout=25, tries=4, sleep=time.sleep):
                 wait = int(getattr(e, "headers", None) and e.headers.get("Retry-After") or 0)
             except ValueError:
                 wait = 0
-            sleep(min(wait or 4 * (attempt + 1), 30))
+            sleep(min(wait or 4 * (attempt + 1), 15))
 
 
-def http_post_json(url, payload, timeout=25, tries=4, sleep=time.sleep):
+def http_post_json(url, payload, timeout=15, tries=4, sleep=time.sleep):
     """POST JSON and read JSON back, with Workday's wait-and-retry."""
     return workday_request(url, payload, timeout, tries, sleep)
 
@@ -421,16 +432,23 @@ def remote_or_several(place):
     return bool(re.search(r"remote|virtual|home location|\d+ locations", low))
 
 
-def src_workday(entry, terms, targets, fetch=None, post=None, sleep=time.sleep, place_ok=None):
+def src_workday(entry, terms, targets, fetch=None, post=None, sleep=time.sleep, place_ok=None, deadline=None,
+                clock=time.monotonic):
     """place_ok(location_text): False skips opening a posting that would be dropped anyway (for example
-    on-site in another city when you only want remote jobs), which saves Workday requests."""
+    on-site in another city when you only want remote jobs), which saves Workday requests.
+    deadline (a time.monotonic() value): once it passes, no more searches or job pages; what was found is kept."""
     fetch = fetch or (lambda url: workday_request(url, tries=2, sleep=sleep))
     post = post or (lambda url, payload: http_post_json(url, payload, sleep=sleep))
     base, site, tenant = workday_base(entry["url"])
     seen, out = set(), []
     details_blocked = False        # detail pages are rate-limited harder than search: stop after a refusal
-    for term in terms:
-        sleep(WORKDAY_GAP)
+    opened = 0
+    late = lambda: deadline is not None and clock() > deadline
+    for n, term in enumerate(terms[:WORKDAY_TERMS]):
+        if n and late():
+            break
+        if n:
+            sleep(WORKDAY_GAP)
         data = post(base + "/jobs", {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": term})
         for p in data.get("jobPostings") or []:
             path = p.get("externalPath")
@@ -440,7 +458,8 @@ def src_workday(entry, terms, targets, fetch=None, post=None, sleep=time.sleep, 
             if place_ok and not place_ok(p.get("locationsText") or ""):
                 continue
             info = {}
-            if not details_blocked:
+            if not details_blocked and opened < WORKDAY_DETAILS and not late():
+                opened += 1
                 sleep(WORKDAY_GAP)
                 try:
                     info = fetch(base + path).get("jobPostingInfo") or {}
@@ -471,9 +490,15 @@ def query_from_profile(profile):
             "gov_state": (s.get("gov_state") or "").upper()}
 
 
-def fetch_all(profile, log=print):
+def fetch_all(profile, log=print, on_start=None, on_result=None, budget=None, clock=time.monotonic):
+    """Ask every job board at once (several at a time) and return all their listings.
+    on_start(total) is called once the list of boards is known, and on_result(name, jobs, error) as each one
+    answers, so a search can save and show jobs while the rest are still being searched.
+    budget: seconds before slow sources (Workday sites) are skipped or cut short; SEARCH_BUDGET by default."""
     q = query_from_profile(profile)
     comps = load_companies()
+    budget = SEARCH_BUDGET if budget is None else budget
+    deadline = clock() + budget
     tasks = []
     if "remote" in q["workplace"]:
         tasks += [("Remotive", src_remotive, q), ("RemoteOK", src_remoteok, q),
@@ -483,25 +508,33 @@ def fetch_all(profile, log=print):
         tasks.append(("Adzuna", src_adzuna, q))
     if q["keys"].get("usajobs_enabled") and q["keys"].get("usajobs_key"):
         tasks.append(("USAJOBS", src_usajobs, q))
+    targets = profile.get("target_titles") or q["keywords"]
+    from . import government    # state/city government boards for the state picked in Settings
+    tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
     tasks += [(f"Greenhouse/{b}", src_greenhouse, b) for b in comps.get("greenhouse", [])]
     tasks += [(f"Lever/{c}", src_lever, c) for c in comps.get("lever", [])]
     tasks += [(f"Ashby/{b}", src_ashby, b) for b in comps.get("ashby", [])]
-    targets = profile.get("target_titles") or q["keywords"]
     terms = profile.get("workday_search") or q["keywords"] or targets
     place_ok = remote_or_several if q["workplace"] == ["remote"] else None
 
     def workday(w):
         with WORKDAY_AT_ONCE:
-            return src_workday(w, terms, targets, place_ok=place_ok)
-    tasks += [(f"Workday/{w.get('name')}", workday, w)
-              for w in comps.get("workday", []) if isinstance(w, dict) and w.get("url") and terms]
-    from . import government    # state/city government boards for the state picked in Settings
-    tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
-    results, failed, boards = [], [], 0
-    with cf.ThreadPoolExecutor(max_workers=12) as ex:
-        futs = {ex.submit(fn, arg): name for name, fn, arg in tasks}
-        for f in cf.as_completed(futs):
+            if clock() > deadline:
+                raise Skipped()
+            return src_workday(w, terms, targets, place_ok=place_ok, deadline=deadline)
+    wd = [w for w in comps.get("workday", []) if isinstance(w, dict) and w.get("url") and terms]
+    random.shuffle(wd)          # when time runs out, different sites miss out each time
+    tasks += [(f"Workday/{w.get('name')}", workday, w) for w in wd]
+    if on_start:
+        on_start(len(tasks))
+    results, failed, skipped, boards = [], [], [], 0
+    ex = cf.ThreadPoolExecutor(max_workers=16)
+    futs = {ex.submit(fn, arg): name for name, fn, arg in tasks}
+    try:
+        # Everything has its own short timeouts; this only stops waiting on a source that hangs anyway.
+        for f in cf.as_completed(futs, timeout=budget + 90):
             name = futs[f]
+            got, err = [], None
             try:
                 got = f.result()
                 results.extend(got)
@@ -509,9 +542,25 @@ def fetch_all(profile, log=print):
                     boards += 1
                 else:
                     log(f"  {name}: {len(got)} listings")
+            except Skipped:
+                skipped.append(name)
+                err = "Skipped"
             except Exception as e:
-                failed.append(f"{name} ({type(e).__name__})")
+                err = type(e).__name__
+                failed.append(f"{name} ({err})")
+            if on_result:
+                try:
+                    on_result(name, got, err)
+                except Exception as e:
+                    log(f"  Couldn't save {name}'s jobs yet: {type(e).__name__}: {e}")
+    except cf.TimeoutError:
+        late = [n for f, n in futs.items() if not f.done()]
+        failed += [f"{n} (too slow)" for n in late]
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
     log(f"  Company job boards: {boards} checked")
+    if skipped:
+        log(f"  {len(skipped)} Workday sites skipped to keep the search quick; they're tried again next search.")
     if failed:
         log(f"  {len(failed)} sources didn't answer (normal for boards that moved): "
             + ", ".join(sorted(failed)[:6]) + (" ..." if len(failed) > 6 else ""))

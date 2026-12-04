@@ -63,13 +63,33 @@ COUNTRY_ALIASES = {
     "AU": ["australia", "apac"], "IN": ["india", "apac"], "DE": ["germany", "europe", "emea", "dach"],
 }
 WORLDWIDE = re.compile(r"\b(anywhere|worldwide|global|globally|international|any location)\b", re.I)
-FOREIGN = re.compile(r"\b(uk|united kingdom|europe|eu|emea|apac|asia|india|germany|france|spain|poland|netherlands|"
-                     r"ireland|portugal|brazil|mexico|latam|latin america|argentina|colombia|philippines|"
-                     r"australia|new zealand|japan|singapore|south africa|nigeria|kenya|israel|romania|ukraine|"
-                     r"turkey|italy|sweden|denmark|norway|finland|switzerland|austria|belgium|czech|hungary|"
-                     r"pakistan|vietnam|indonesia|malaysia|egypt|uae|dubai|saudi|canada|ontario|toronto|"
-                     r"vancouver|british columbia|quebec|montreal|alberta|calgary|london|berlin|dublin|"
-                     r"amsterdam|paris|madrid|lisbon|warsaw|bangalore|bengaluru|hyderabad|cet|gmt|bst|ist)\b", re.I)
+# Countries and regions outside the US, plus big non-US cities and their time zones. A job naming one of
+# these (and not your own country) isn't open to you, even when it's labelled "Remote".
+FOREIGN_COUNTRIES = (r"uk|united kingdom|england|scotland|wales|europe|eu|emea|apac|asia|india|germany|france|spain|"
+                     r"poland|netherlands|ireland|portugal|brazil|mexico|latam|latin america|argentina|"
+                     r"colombia|philippines|australia|new zealand|japan|singapore|south africa|nigeria|"
+                     r"kenya|israel|romania|ukraine|turkey|italy|sweden|denmark|norway|finland|"
+                     r"switzerland|austria|belgium|czech republic|czechia|czech|hungary|pakistan|vietnam|indonesia|"
+                     r"malaysia|egypt|uae|united arab emirates|saudi arabia|saudi|china|hong kong|taiwan|south korea|"
+                     r"korea|thailand|bangladesh|sri lanka|chile|peru|uruguay|costa rica|guatemala|greece|estonia|"
+                     r"lithuania|latvia|serbia|croatia|bulgaria|slovakia|slovenia|morocco|ghana|canada")
+FOREIGN = re.compile(r"\b(" + FOREIGN_COUNTRIES + r"|canada only|cet|cest|gmt|bst|ist|aest|sgt|"
+                     r"ontario|toronto|vancouver|british columbia|quebec|montreal|alberta|calgary|ottawa|edmonton|"
+                     r"winnipeg|london|berlin|munich|hamburg|frankfurt|dublin|cork|amsterdam|paris|madrid|barcelona|"
+                     r"lisbon|porto|warsaw|krakow|kraków|wroclaw|wrocław|bucharest|kyiv|kiev|prague|budapest|vienna|"
+                     r"zurich|geneva|brussels|milan|rome|stockholm|copenhagen|oslo|helsinki|athens|tallinn|edinburgh|"
+                     r"manchester|belfast|bangalore|bengaluru|hyderabad|mumbai|pune|chennai|delhi|new delhi|gurgaon|"
+                     r"gurugram|noida|kolkata|ahmedabad|kochi|manila|cebu|sao paulo|são paulo|buenos aires|bogota|"
+                     r"bogotá|medellin|medellín|mexico city|guadalajara|monterrey|santiago|tel aviv|cairo|lagos|"
+                     r"nairobi|cape town|johannesburg|sydney|melbourne|tokyo|seoul|beijing|shanghai|shenzhen|taipei|"
+                     r"bangkok|ho chi minh|hanoi|kuala lumpur|jakarta|karachi|lahore|islamabad|dhaka|colombo|dubai|"
+                     r"abu dhabi|riyadh)\b", re.I)
+# "Paris, TX": a US place even when the city shares a name with a foreign one.
+US_PLACE = re.compile(r",\s*(?:" + "|".join(US_STATES) + r")\b")
+# A posting that says you must live in a given country ("Candidates must be based in India").
+MUST_LIVE = re.compile(r"(?i)\b(?:must|should|need to|needs to|required to|will need to)\s+(?:be\s+)?(?:based|located|"
+                       r"reside|residing|live|living|be resident)\s+(?:in|within)\s+(?:the\s+)?(" + FOREIGN_COUNTRIES
+                       + r"|united states|usa|us|u\.s\.)\b")
 
 
 def workplace(location, description="", hint=None):
@@ -142,18 +162,31 @@ def is_local(job_location, user_city, user_state="", strict=False):
     return False
 
 
-def remote_ok_for(location, country="US"):
-    """Is a remote job open to someone living in `country`?"""
+def _names_country(text, aliases):
+    low = (text or "").lower()
+    return any(re.search(r"(?<![a-z])" + re.escape(a) + r"(?![a-z])", low) for a in aliases)
+
+
+def remote_ok_for(location, country="US", title="", description=""):
+    """Is a remote job open to someone living in `country`? Checks the location, a country or city named in the
+    title ("Support Engineer - India (IST hours)"), and a "must be based in <country>" line in the description."""
+    country = (country or "US").upper()
+    aliases = COUNTRY_ALIASES.get(country, [country.lower()])
+    home_place = lambda text: _names_country(text, aliases) or (country == "US" and bool(US_PLACE.search(text or "")))
+    t = title or ""
+    if FOREIGN.search(t) and not (home_place(t) or WORLDWIDE.search(t)):
+        return False
+    m = MUST_LIVE.search((description or "")[:6000])
+    if m and not home_place(m.group(1)) and not home_place(f"{location or ''} {t}"):
+        return False
     loc = (location or "").strip()
     if not loc or WORLDWIDE.search(loc):
         return True
-    low = loc.lower()
-    aliases = COUNTRY_ALIASES.get(country.upper(), [country.lower()])
-    if any(re.search(r"(?<![a-z])" + re.escape(a) + r"(?![a-z])", low) for a in aliases):
+    if home_place(loc):
         return True
-    if country.upper() == "US" and _state_of(loc):
+    if country == "US" and _state_of(loc):
         return True
-    if FOREIGN.search(low):
+    if FOREIGN.search(loc.lower()):
         return False
     return True       # just "Remote" with no country: assume open
 

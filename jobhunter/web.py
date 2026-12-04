@@ -44,8 +44,15 @@ from .store import (company_key, INTERVIEW_STAGES, STAGE_SUGGESTIONS, STATUSES, 
                     salary_str, set_interview, set_status)
 
 PORT = int(os.environ.get("JOBHUNTER_PORT", "8765"))
+# Only the Docker setup changes these: inside a container the app has to listen on all of the container's
+# addresses (docker-compose.yml still publishes it on 127.0.0.1 only), and there's no screen for pre-fill.
+BIND = os.environ.get("JOBHUNTER_BIND", "127.0.0.1")
+IN_DOCKER = os.environ.get("JOBHUNTER_DOCKER") == "1"
+DOCKER_FILL_MSG = ("Pre-fill can't run in the Docker version: it needs a browser window on your screen. "
+                   "Open the listing and apply there, or install Job Hunter normally to use pre-fill.")
 MAX_UPLOAD = 10 * 1024 * 1024
-SEARCH = {"running": False, "log": [], "finished": None, "started": None}
+SEARCH = {"running": False, "log": [], "finished": None, "started": None,
+          "total": 0, "done": 0, "failed": 0, "skipped": 0, "listings": 0, "added": 0, "last": ""}
 _SEARCH_LOCK = threading.Lock()
 esc = html.escape
 
@@ -113,7 +120,8 @@ textarea,input[type=text],input[type=number],input[type=email],input[type=date],
 textarea{min-height:90px}textarea.letter{min-height:340px}label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}.checks label{display:inline-flex;gap:6px;align-items:center;margin-right:16px;color:var(--ink);font-size:15px}
 pre{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;max-height:420px;overflow:auto}form.inline{display:inline}input.round{width:9em;margin-right:4px;padding:5px 8px}
-.flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
+.flash{background:var(--acc2);color:var(--acc);padding:8px 12px;border-radius:8px}
+#searchbox progress{display:block;width:100%;height:8px;margin:6px 0;accent-color:var(--acc)}#searchbox .sub{display:block;font-size:13px;opacity:.9}.warn{background:var(--warn2);color:var(--warn);padding:8px 12px;border-radius:8px}
 .log{font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;color:var(--mute)}
 a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-weight:600}.scroll{overflow-x:auto}
 table.heat{border-collapse:collapse;font-size:13px;min-width:100%}table.heat th,table.heat td{border:1px solid var(--line);padding:6px 8px;text-align:center}
@@ -127,26 +135,63 @@ nav label.theme select{width:auto;padding:3px 8px;font-size:13px;border-radius:9
 """
 
 
+def _plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 'es' if word.endswith('ch') else 's'}"
+
+
+def search_status():
+    """What the search banner shows, as JSON for the page to update itself (GET /search/status)."""
+    return {k: SEARCH[k] for k in ("running", "total", "done", "failed", "skipped", "listings", "added", "last")}
+
+
 def search_bar():
-    """The "Search for new jobs" button shown on every page, or a progress note while a search runs."""
+    """The "Search for new jobs" button shown on every page, or live progress while a search runs."""
     if SEARCH["running"]:
         mins = int((dt.datetime.now() - SEARCH["started"]).total_seconds() // 60) if SEARCH["started"] else 0
-        latest = (SEARCH["log"] or ["Starting…"])[-1]
-        return (f'<div class="flash" data-tour="search">Searching for new jobs{f" ({mins} min so far)" if mins else ""}. This usually '
-                f'takes 1 to 3 minutes, and you can keep using the app meanwhile. <a href="/">Jobs</a> refreshes on '
-                f'its own.<div class="log">{esc(latest)}</div></div>')
+        total, done = SEARCH["total"], SEARCH["done"]
+        pct = int(100 * done / total) if total else 0
+        last = f"Just checked: {SEARCH['last']}" if SEARCH["last"] else (SEARCH["log"] or ["Starting…"])[-1]
+        return (f'<div class="flash" id="searchbox" data-tour="search" role="status" aria-live="polite" '
+                f'data-added="{SEARCH["added"]}"><b>Searching for new jobs</b> '
+                f'<span id="sb-count">{done} of {total or "…"} job boards checked</span> · '
+                f'<span id="sb-added">{_plural(SEARCH["added"], "new match")} so far</span>'
+                f'{f" · {mins} min" if mins else ""}'
+                f'<progress id="sb-bar" max="100" value="{pct}"></progress>'
+                f'<span class="sub" id="sb-last">{esc(last)}</span>'
+                '<span class="sub">New matches show up on <a href="/">Jobs</a> as each job board answers. '
+                'You can keep using the app meanwhile.</span></div>' + SEARCH_JS)
     last = f'<span class="mute">Last search: {esc(SEARCH["finished"])}</span>' if SEARCH["finished"] else ""
     return ('<form method="post" action="/search" class="btns" style="align-items:center;margin:8px 0">'
             f'<button class="p" data-tour="search">Search for new jobs</button>{last}</form>')
 
 
-# Reload the job list every few seconds while a search runs, but never while you're typing or have
-# text you typed but haven't saved in a box (for example a half-pasted job link).
-AUTO_REFRESH_JS = """<script>(function(){var done=false;function tick(){if(done)return;var a=document.activeElement;
-var typing=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-var filled=[].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value!==e.defaultValue});
-if(typing||filled){setTimeout(tick,4000);return;}done=true;location.reload();}
-window.addEventListener('load',function(){setTimeout(tick,4000);});})();</script>"""
+# While a search runs, the banner updates itself every 2 seconds from /search/status.
+SEARCH_JS = """<script>(function(){var box=document.getElementById('searchbox');if(!box)return;
+function $(i){return document.getElementById(i);}
+function m(n){return n+' new match'+(n===1?'':'es');}
+function poll(){fetch('/search/status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(s){
+if(!s.running){if(window.jhSearchDone)window.jhSearchDone();else box.innerHTML='<b>Search finished.</b> '+m(s.added)+'. <a href="/">See them on Jobs</a>';return;}
+$('sb-count').textContent=s.done+' of '+(s.total||'…')+' job boards checked';
+$('sb-added').textContent=m(s.added)+' so far';
+$('sb-bar').value=s.total?Math.round(100*s.done/s.total):0;
+if(s.last)$('sb-last').textContent='Just checked: '+s.last;
+if(window.jhSearchAdded)window.jhSearchAdded(s.added);setTimeout(poll,2000);}).catch(function(){setTimeout(poll,5000);});}
+setTimeout(poll,2000);})();</script>"""
+
+
+# On the job list, new matches appear while a search runs: the page reloads when the number of new matches goes
+# up (at most every 6 seconds) and once more when the search ends, but never while you're typing or have text
+# you typed but haven't saved in a box (for example a half-pasted job link). The scroll position is kept.
+AUTO_REFRESH_JS = """<script>(function(){var seen=null,last=0,waiting=false;
+function busy(){var a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return true;
+return [].some.call(document.querySelectorAll('textarea,input[type=text],input:not([type])'),function(e){return e.value!==e.defaultValue});}
+function reload(){if(busy()){if(!waiting){waiting=true;setTimeout(function(){waiting=false;reload();},4000);}return;}
+try{sessionStorage.setItem('jhScroll',String(window.scrollY));}catch(e){}location.reload();}
+window.jhSearchAdded=function(n){if(seen===null){var b=document.getElementById('searchbox');seen=b?+b.dataset.added:n;}
+if(n>seen&&Date.now()-last>6000){last=Date.now();seen=n;reload();}};
+window.jhSearchDone=reload;
+try{var y=sessionStorage.getItem('jhScroll');if(y!==null){sessionStorage.removeItem('jhScroll');
+window.addEventListener('load',function(){window.scrollTo(0,+y);});}}catch(e){}})();</script>"""
 
 
 # The "Skills" entry in the top menu opens a small menu with the two skills pages. It's a <details> element,
@@ -635,8 +680,8 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         cards.append('<p class="mute">Nothing here yet. Click <b>Search for new jobs</b>.</p>' if status == "new"
                      else '<p class="mute">Nothing here yet.</p>')
     running = SEARCH["running"]
-    search_box = (f'<div class="card"><b>Search progress</b><div class="log">'
-                  f'{esc(chr(10).join(SEARCH["log"][-12:]))}</div></div>') if running else (
+    search_box = (f'<details class="card"><summary><b>Search details</b></summary><div class="log">'
+                  f'{esc(chr(10).join(SEARCH["log"][-12:]))}</div></details>') if running else (
         '<p class="mute">Searches for: '
         + esc(", ".join((p["search"].get("keywords") or p.get("target_titles") or [])[:6]) or "nothing yet: add job titles in My profile")
         + ". Change this in My profile.</p>")
@@ -1172,12 +1217,13 @@ def _start_search():
     with _SEARCH_LOCK:
         if SEARCH["running"]:
             return False
-        SEARCH.update(running=True, log=[], started=dt.datetime.now())
+        SEARCH.update(running=True, log=[], started=dt.datetime.now(),
+                      total=0, done=0, failed=0, skipped=0, listings=0, added=0, last="")
     p = config.load_profile()
 
     def work():
         try:
-            run_search(p, log=SEARCH["log"].append)
+            run_search(p, log=SEARCH["log"].append, progress=SEARCH.update)
         except Exception as e:
             SEARCH["log"].append(f"Search failed: {type(e).__name__}: {e}")
         finally:
@@ -1276,6 +1322,15 @@ class Handler(BaseHTTPRequestHandler):
                                     page="offers"))
         if u.path == "/digest":
             return self._send(digest_page(p, g("m")))
+        if u.path == "/search/status":
+            data = json.dumps(search_status()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if u.path == "/glossary":
             return self._send(shell("Glossary", glossary.body(), page="glossary"))
         if u.path == "/summary":
@@ -1379,7 +1434,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send("ok")
         if self.path == "/search":
             started = _start_search()
-            return self._redirect("/", "Search started. New matches appear under New when it finishes."
+            return self._redirect("/", "Search started. New matches appear under New as each job board answers."
                                   if started else "A search is already running.")
         if self.path == "/add":
             return self._add_job(p, g)
@@ -1546,6 +1601,8 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()
             msg = "Noted that you followed up."
+        elif action == "fill" and IN_DOCKER:
+            msg = DOCKER_FILL_MSG
         elif action == "fill":
             log = open(config.path("fill.log"), "a", encoding="utf-8")
             log.write(f"\n===== {now}  fill {jid} =====\n")
@@ -1788,10 +1845,10 @@ def unused_resume_path(filename):
 
 
 def serve(open_browser=True):
-    srv = QuietHTTPServer(("127.0.0.1", PORT), Handler)
+    srv = QuietHTTPServer((BIND, PORT), Handler)
     url = f"http://127.0.0.1:{PORT}/"
     print(f"Job Hunter is running at {url}  (press Ctrl+C to stop)")
-    if open_browser:
+    if open_browser and not IN_DOCKER:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()

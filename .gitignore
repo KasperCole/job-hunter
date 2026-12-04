@@ -16,3 +16,4 @@ offers.json
 digest.json
 digest.html
 digest_password.txt
+.env
