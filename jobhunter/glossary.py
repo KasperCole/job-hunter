@@ -27,6 +27,9 @@ SECTIONS = [
         ("Possible duplicate / Also on other sites", "After the ghost risk tag",
          "The same job is listed on more than one site (one card is shown), or another job here has the same company and "
          "a very similar title. Open the job to compare, apply once, and skip the extra copy."),
+        ("Part-time / Contract tag", "After the other tags",
+         "The job is part-time, or a contract, temporary or freelance job. Full-time jobs have no tag. Choose which job "
+         "types you see under Job types in My profile."),
         ("Details line", "Under the title", "Company, location, pay if listed, and the site it came from."),
         ("Why line", "Under the details",
          "The reasons behind the Match score, such as a title that fits your target roles or pay that meets your minimum."),

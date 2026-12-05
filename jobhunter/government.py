@@ -103,7 +103,8 @@ def src_nycjobs(targets, lives_in_nyc=False, fetch=None):
         out.append(job("nycjobs", jid, title.title() if title.isupper() else title,
                        "NYC " + (r.get("agency") or "").title(), "New York, NY", url, url,
                        strip_html(text) + "\n\n" + "\n".join(e for e in extra if e), parse_date(r.get("posting_date")),
-                       (_annual(r.get("salary_range_from"), per), _annual(r.get("salary_range_to"), per)), mode))
+                       (_annual(r.get("salary_range_from"), per), _annual(r.get("salary_range_to"), per)), mode,
+                       r.get("full_time_part_time_indicator")))
     return out
 
 # ---------------------------------------------------------------------------------------------- StateJobsNY
