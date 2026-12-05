@@ -545,9 +545,10 @@ class PagesTests(unittest.TestCase):
         release = threading.Event()
         calls = []
 
-        def fake_search(profile, log=print, letters=20):
+        def fake_search(profile, log=print, letters=20, progress=None):
             calls.append(1)
             log("Fetched 12 listings in total.")
+            progress({"total": 40, "done": 10, "added": 2, "last": "Lever: example"})
             release.wait(10)
             log("3 new matches saved.")
             return 3
@@ -557,8 +558,11 @@ class PagesTests(unittest.TestCase):
             self.assertIn("Search for new jobs", self.get("/answers"))
             self.assertIn("Search started", self.post("/search", {}))
             self.assertIn("Searching for new jobs", self.get("/progress"))
-            self.assertIn("setTimeout(tick", self.get("/"))
-            self.assertNotIn("setTimeout(tick", self.get("/skills"))
+            self.assertIn("jhSearchAdded=function", self.get("/"))
+            self.assertNotIn("jhSearchAdded=function", self.get("/skills"))
+            self.assertIn("10 of 40 job boards checked", self.get("/skills"))
+            st = json.loads(self.get("/search/status"))
+            self.assertEqual((st["running"], st["done"], st["added"], st["last"]), (True, 10, 2, "Lever: example"))
             self.assertIn("already running", self.post("/search", {}))
             release.set()
             for _ in range(50):

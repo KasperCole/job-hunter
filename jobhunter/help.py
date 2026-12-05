@@ -16,8 +16,8 @@ TIPS = {
     "Skills": "Two pages: the skills heat map, and your skills checklist.",
     "Answers": "Your saved answers to the extra questions application forms ask.",
     "My profile": "Your resume, the jobs you're looking for, and the details used to fill in applications.",
-    "Search for new jobs": "Checks the job boards for new listings that fit your profile. Takes 1 to 3 minutes; "
-                           "you can keep using the app meanwhile.",
+    "Search for new jobs": "Checks the job boards for new listings that fit your profile. New matches show up "
+                           "as each board answers, and you can keep using the app meanwhile.",
     # job status tabs
     "New": "Jobs found by the search that you haven't looked at yet.",
     "Saved": "Jobs you saved to look at later.",
@@ -87,7 +87,7 @@ TOURS = {
          "Answers keeps your answers to form questions, and My profile holds your resume and preferences."),
         ('[data-tour="search"]', "Search for new jobs",
          "Click this once a day. It checks the job boards for new listings that fit your profile. "
-         "It takes 1 to 3 minutes, and the list updates by itself."),
+         "The bar shows how far it's got, and new matches show up in the list as each job board answers."),
         ('[data-tour="tabs"]', "Job Status",
          "Every job sits in one tab: New, Saved, Applied, Interview, Offer, Rejected, Turned down, Ghosted or Skipped. "
          "The buttons on a job move it between tabs."),

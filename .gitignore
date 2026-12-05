@@ -18,3 +18,5 @@ digest.html
 digest_password.txt
 # Phone access settings (password hash, remembered phones)
 phone.json
+# Docker settings (time zone, API key)
+.env

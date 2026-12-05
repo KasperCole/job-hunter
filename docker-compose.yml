@@ -1,0 +1,20 @@
+# Optional Docker setup for Job Hunter. Start:  docker compose up -d   Open:  http://localhost:8765
+# Your profile, resumes and jobs live in the "jobhunter-data" volume, so they survive rebuilds and updates.
+services:
+  jobhunter:
+    build: .
+    image: job-hunter
+    container_name: job-hunter
+    restart: unless-stopped
+    ports:
+      # Only this computer can open the app. Keep the 8765 on the left: the app checks it.
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - jobhunter-data:/data
+    environment:
+      TZ: ${TZ:-UTC}           # your time zone, e.g. Europe/Berlin or America/Chicago, in .env
+      # For Claude-written cover letters, put ANTHROPIC_API_KEY=... in a .env file next to this one.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+volumes:
+  jobhunter-data:
