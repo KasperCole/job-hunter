@@ -17,7 +17,7 @@ HOURS_A_YEAR = 2080
 
 _PART = re.compile(r"(?i)\bpart[- ]?time\b|\bparttime\b|\bpt\b(?=\s*[-–(/)]|\s*$)|"
                    r"\b\d{1,2}\s*(?:-|to)\s*\d{1,2}\s*(?:hours|hrs)\s*(?:a|per|/)\s*week\b")
-_CONTRACT = re.compile(r"(?i)\b(?:contract(?:or)?|contract[- ]to[- ]hire|freelance|temporary|temp\b|1099|"
+_CONTRACT = re.compile(r"(?i)\b(?:contract(?:or)?|contract[- ]to[- ]hire|freelance|temporary|temp\b|1099(?![- ]?(?:tax|form|reporting|filing|compliance|product|misc|nec|int|div|k)\b)|"
                        r"fixed[- ]term|seasonal)\b")
 _FULL = re.compile(r"(?i)\bfull[- ]?time\b")
 

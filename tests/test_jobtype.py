@@ -27,7 +27,18 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(jobtype.detect(job("IT Support - Contract")), "contract")
         self.assertEqual(jobtype.detect(job(desc="This is a part-time role, 20 hours a week.")), "part_time")
         self.assertEqual(jobtype.detect(job()), "full_time")
+        self.assertEqual(jobtype.detect(job("Tax Analyst, 1099 Reporting")), "full_time")
+        self.assertEqual(jobtype.detect(job("IT Support (1099)")), "contract")
         self.assertEqual(jobtype.detect(job("IT Support (Part-Time)", jt="Full-time")), "full_time")   # board wins
+
+
+class CurrencyTagTests(unittest.TestCase):
+    def test_currency_in_title(self):
+        from jobhunter import locations
+        self.assertFalse(locations.remote_ok_for("Remote", "US", "Customer Success Manager - West (CAD)"))
+        self.assertFalse(locations.remote_ok_for("Remote", "US", "Support Engineer [EUR]"))
+        self.assertTrue(locations.remote_ok_for("Remote", "US", "Support Engineer (USD)"))
+        self.assertTrue(locations.remote_ok_for("Remote", "CA", "Customer Success Manager - West (CAD)"))
 
 
 class FilterTests(unittest.TestCase):
