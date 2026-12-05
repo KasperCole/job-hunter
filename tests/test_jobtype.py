@@ -77,5 +77,15 @@ class FilterTests(unittest.TestCase):
             jobtype.read_hourly("lots")
 
 
+class WeekBoxTests(unittest.TestCase):
+    def test_folds_with_a_summary(self):
+        from jobhunter import web
+        out = web.week_box("2 of 10 applications · 5 new since yesterday", "<p>inner</p>")
+        self.assertIn('<details id="week-box"', out)
+        self.assertIn(" open>", out)
+        self.assertIn("2 of 10 applications · 5 new since yesterday", out)
+        self.assertIn("jh_week_open", out)
+
+
 if __name__ == "__main__":
     unittest.main()

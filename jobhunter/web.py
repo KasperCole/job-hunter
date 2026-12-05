@@ -130,6 +130,7 @@ a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-
 table.heat{border-collapse:collapse;font-size:13px;min-width:100%}table.heat th,table.heat td{border:1px solid var(--line);padding:6px 8px;text-align:center}
 table.heat th{font-weight:600;background:var(--card)}table.heat th.role{text-align:left;white-space:nowrap}table.heat th.sk{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;vertical-align:bottom;padding:8px 4px}
 table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:var(--rej)}.bar.dec{background:var(--mute)}
+.weekbox>summary{cursor:pointer;padding:6px 0;list-style-position:inside}.weekbox>summary .mute{margin-left:6px}
 h3.sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 -4px}
 .filters{display:flex;gap:6px 28px;flex-wrap:wrap}.filters nav{margin:8px 0 4px}
 .frow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0}
@@ -764,8 +765,25 @@ def top_box(p, con, n_new, back):
     sched = morning_time()
     applied = [r[0] for r in con.execute("SELECT applied_at FROM jobs WHERE applied_at IS NOT NULL")]
     cron = "" if os.name == "nt" else week.cron_line(morning_args(), config.APP_DIR, "07:00")
-    return (week.new_line(n_new, "/?s=new&new=1", week.last_run(config.path("last_search.json")), sched)
-            + week.goal_card(applied, week.goal(p), back) + week.morning_form(sched, cron))
+    target = week.goal(p)
+    this = week.weekly_counts(applied)[-1][1]
+    inner = (week.new_line(n_new, "/?s=new&new=1", week.last_run(config.path("last_search.json")), sched)
+             + week.goal_card(applied, target, back) + week.morning_form(sched, cron))
+    summary = (f"{this} of {target} applications · "
+               + (f"{n_new} new since yesterday" if n_new else "no new jobs since yesterday"))
+    return week_box(summary, inner)
+
+
+def week_box(summary, inner):
+    """The week at a glance (new since yesterday, weekly goal, morning search) in a section you can fold away.
+    It starts open and remembers, in this browser, whether you folded it."""
+    return (f'<details id="week-box" class="weekbox" data-tour="week" open><summary title="Click to show or hide this week at a glance"><b>This week</b> '
+            f'<span class="mute">{esc(summary)}</span></summary>{inner}</details>' + WEEK_JS)
+
+
+WEEK_JS = """<script>(function(){var d=document.getElementById('week-box');if(!d)return;
+try{if(localStorage.getItem('jh_week_open')==='0')d.open=false;}catch(e){}
+d.addEventListener('toggle',function(){try{localStorage.setItem('jh_week_open',d.open?'1':'0');}catch(e){}});})();</script>"""
 
 
 STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' for x in STAGE_SUGGESTIONS)
