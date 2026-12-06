@@ -27,6 +27,11 @@ SECTIONS = [
         ("Possible duplicate / Also on other sites", "After the ghost risk tag",
          "The same job is listed on more than one site (one card is shown), or another job here has the same company and "
          "a very similar title. Open the job to compare, apply once, and skip the extra copy."),
+        ("Sponsors visas / LMIA support", "After the other tags, only if you ticked a visa box in My profile",
+         "The posting says the company sponsors work visas (US jobs) or supports an LMIA or work permit (Canadian jobs)."),
+        ("No sponsorship", "After the other tags, only if you ticked a visa box and chose to see these jobs",
+         "The posting says it won't sponsor a visa or work permit, or that only citizens or permanent residents can "
+         "apply. Unless you chose to see them, these jobs are hidden instead."),
         ("Details line", "Under the title", "Company, location, pay if listed, and the site it came from."),
         ("Why line", "Under the details",
          "The reasons behind the Match score, such as a title that fits your target roles or pay that meets your minimum."),

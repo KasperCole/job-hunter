@@ -46,7 +46,29 @@ METROS = {
     "orlando": ["orlando", "lake mary"], "las vegas": ["las vegas", "henderson"],
     "kansas city": ["kansas city", "overland park"], "indianapolis": ["indianapolis", "carmel"],
     "cincinnati": ["cincinnati"], "cleveland": ["cleveland"], "sacramento": ["sacramento", "roseville"],
+    # Canada
+    "toronto": ["toronto", "gta", "greater toronto area", "mississauga", "brampton", "markham", "vaughan",
+                "richmond hill", "oakville", "north york", "scarborough", "etobicoke", "pickering", "ajax"],
+    "vancouver": ["vancouver", "burnaby", "surrey", "richmond", "coquitlam", "north vancouver", "new westminster"],
+    "montreal": ["montreal", "montréal", "laval", "longueuil", "brossard"],
+    "calgary": ["calgary", "airdrie"], "edmonton": ["edmonton", "st. albert", "sherwood park"],
+    "ottawa": ["ottawa", "gatineau", "kanata", "nepean"], "winnipeg": ["winnipeg"],
+    "waterloo region": ["waterloo", "kitchener", "cambridge"], "quebec city": ["quebec city", "québec", "lévis"],
+    "halifax": ["halifax", "dartmouth"], "victoria": ["victoria", "saanich", "langford"],
+    "hamilton": ["hamilton", "burlington"], "saskatoon": ["saskatoon"], "regina": ["regina"],
 }
+
+# Canadian provinces and territories. Their two-letter codes don't clash with US state codes, except that
+# "CA" can mean California or Canada: "Toronto, ON, CA" is Canada because it names a province first.
+CA_PROVINCES = {
+    "AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": "New Brunswick",
+    "NL": "Newfoundland and Labrador", "NS": "Nova Scotia", "NT": "Northwest Territories", "NU": "Nunavut",
+    "ON": "Ontario", "PE": "Prince Edward Island", "QC": "Quebec", "SK": "Saskatchewan", "YT": "Yukon",
+}
+CANADA_PLACE = re.compile(r"\b(canada|canadian|" + "|".join(n.lower() for n in CA_PROVINCES.values()) + r"|québec|"
+                          r"newfoundland|toronto|mississauga|brampton|vancouver|burnaby|montreal|montréal|calgary|"
+                          r"edmonton|ottawa|winnipeg|gatineau|kitchener|saskatoon|halifax)\b|"
+                          r"(?:,|\b-)\s*(?:" + "|".join(CA_PROVINCES) + r")\b(?!-)", re.I)
 
 REMOTE_WORDS = re.compile(r"\b(remote|work from home|wfh|anywhere|distributed|telecommute|virtual)\b", re.I)
 HYBRID_WORDS = re.compile(r"\bhybrid\b|\b(\d|one|two|three|four)\s*(?:\(\d\)\s*)?days?\s*(?:a|per|each)\s*week\s*"
@@ -58,7 +80,7 @@ FULLY_REMOTE = re.compile(r"\b(fully|100%|completely|entirely)\s*remote\b|\bremo
 COUNTRY_ALIASES = {
     "US": ["us", "usa", "u.s.", "u.s.a.", "united states", "america", "americas", "north america", "us-only",
            "us only"] + [s.lower() for s in US_STATES.values()],
-    "CA": ["canada", "north america", "americas"],
+    "CA": ["canada", "canadian", "north america", "americas"] + [n.lower() for n in CA_PROVINCES.values()],
     "GB": ["uk", "united kingdom", "england", "scotland", "wales", "britain", "emea", "europe"],
     "AU": ["australia", "apac"], "IN": ["india", "apac"], "DE": ["germany", "europe", "emea", "dach"],
 }
@@ -74,7 +96,8 @@ FOREIGN_COUNTRIES = (r"uk|united kingdom|england|scotland|wales|europe|eu|emea|a
                      r"korea|thailand|bangladesh|sri lanka|chile|peru|uruguay|costa rica|guatemala|greece|estonia|"
                      r"lithuania|latvia|serbia|croatia|bulgaria|slovakia|slovenia|morocco|ghana|canada")
 FOREIGN = re.compile(r"\b(" + FOREIGN_COUNTRIES + r"|canada only|cet|cest|gmt|bst|ist|aest|sgt|"
-                     r"ontario|toronto|vancouver|british columbia|quebec|montreal|alberta|calgary|ottawa|edmonton|"
+                     r"ontario|toronto|vancouver|british columbia|quebec|montreal|alberta|calgary|ottawa|edmonton|manitoba|"
+                     r"saskatchewan|nova scotia|new brunswick|newfoundland|mississauga|brampton|gatineau|"
                      r"winnipeg|london|berlin|munich|hamburg|frankfurt|dublin|cork|amsterdam|paris|madrid|barcelona|"
                      r"lisbon|porto|warsaw|krakow|kraków|wroclaw|wrocław|bucharest|kyiv|kiev|prague|budapest|vienna|"
                      r"zurich|geneva|brussels|milan|rome|stockholm|copenhagen|oslo|helsinki|athens|tallinn|edinburgh|"
@@ -111,6 +134,29 @@ def workplace(location, description="", hint=None):
     return "onsite"
 
 
+_US_NOT_CA = re.compile(r",\s*(?:" + "|".join(c for c in US_STATES if c != "CA") + r")\b")
+
+
+def is_canadian(text):
+    """Does a location name a place in Canada? ("Toronto, ON", "Remote - Canada", "Calgary, AB, CA")"""
+    t = text or ""
+    if re.search(r"(?i)\b(united states|usa|u\.s\.)\b", t) and not re.search(r"(?i)\bcanada\b", t):
+        return False
+    if _US_NOT_CA.search(t) and not re.search(r"(?i)\bcanada\b", t):
+        return False        # "Vancouver, WA"
+    if re.search(r"(?i)\bontario,\s*ca\b", t) and not re.search(r"(?i)\bcanada\b|,\s*on\b", t):
+        return False        # Ontario, California
+    return bool(CANADA_PLACE.search(t))
+
+
+def region_of(text):
+    """Province codes for a Canadian place, US state codes otherwise."""
+    if is_canadian(text):
+        return {code for code, name in CA_PROVINCES.items()
+                if re.search(r"(?:,|\b-)\s*" + code + r"\b", text or "") or re.search(r"(?i)\b" + name + r"\b", text or "")}
+    return _state_of(text)
+
+
 def _state_of(text):
     """US state codes named in text ('Austin, TX' or 'Texas')."""
     found = set()
@@ -134,6 +180,9 @@ METRO_STATES = {
     "new york": {"NY", "NJ", "CT"}, "washington": {"DC", "VA", "MD"}, "philadelphia": {"PA", "NJ", "DE"},
     "portland": {"OR", "WA"}, "kansas city": {"MO", "KS"}, "cincinnati": {"OH", "KY", "IN"},
     "st. louis": {"MO", "IL"}, "boston": {"MA", "NH"}, "chicago": {"IL", "IN"}, "charlotte": {"NC", "SC"},
+    "toronto": {"ON"}, "vancouver": {"BC"}, "montreal": {"QC"}, "calgary": {"AB"}, "edmonton": {"AB"},
+    "ottawa": {"ON", "QC"}, "winnipeg": {"MB"}, "waterloo region": {"ON"}, "quebec city": {"QC"},
+    "halifax": {"NS"}, "victoria": {"BC"}, "hamilton": {"ON"}, "saskatoon": {"SK"}, "regina": {"SK"},
 }
 
 
@@ -148,7 +197,7 @@ def is_local(job_location, user_city, user_state="", strict=False):
     allowed = set(METRO_STATES.get(metro, set())) | ({user_state.upper()} if user_state else set())
     for part in re.split(r"[;|/\n]|\s{2,}", job_location or ""):
         low = part.lower()
-        named = _state_of(part) if allowed else set()
+        named = region_of(part) if allowed else set()
         if named and not named & allowed:
             continue
         for n in names:
@@ -157,7 +206,7 @@ def is_local(job_location, user_city, user_state="", strict=False):
                 if n in ("new york", "washington") and re.search(r",\s*$", low[:m.start()]):
                     continue
                 return True
-    if not strict and not metro and user_state and user_state.upper() in _state_of(job_location or ""):
+    if not strict and not metro and user_state and user_state.upper() in region_of(job_location or ""):
         return True
     return False
 
@@ -167,14 +216,39 @@ def _names_country(text, aliases):
     return any(re.search(r"(?<![a-z])" + re.escape(a) + r"(?![a-z])", low) for a in aliases)
 
 
+def countries_of(country):
+    """["US"], ["CA"] or ["US", "CA"] from the profile's remote_country ("US", "CA", "US,CA")."""
+    if isinstance(country, (list, tuple)):
+        parts = country
+    else:
+        parts = str(country or "US").split(",")
+    return [c.strip().upper() for c in parts if c.strip()] or ["US"]
+
+
 def remote_ok_for(location, country="US", title="", description=""):
-    """Is a remote job open to someone living in `country`? Checks the location, a country or city named in the
-    title ("Support Engineer - India (IST hours)"), and a "must be based in <country>" line in the description."""
-    country = (country or "US").upper()
+    """Is a remote job open to someone living in `country` ("US", "CA", or "US,CA" for either)? Checks the
+    location, a country or city named in the title ("Support Engineer - India (IST hours)"), and a "must be
+    based in <country>" line in the description."""
+    return any(_remote_ok_one(location, c, title, description) for c in countries_of(country))
+
+
+def _home_place(text, country, aliases):
+    text = text or ""
+    if country == "US":
+        if is_canadian(text):
+            return _names_country(text, ["us", "usa", "u.s.", "united states"])
+        return _names_country(text, aliases) or bool(US_PLACE.search(text))
+    if country == "CA":
+        return is_canadian(text) or _names_country(text, aliases)
+    return _names_country(text, aliases)
+
+
+def _remote_ok_one(location, country, title, description):
     aliases = COUNTRY_ALIASES.get(country, [country.lower()])
-    home_place = lambda text: _names_country(text, aliases) or (country == "US" and bool(US_PLACE.search(text or "")))
+    home_place = lambda text: _home_place(text, country, aliases)
     t = title or ""
-    if FOREIGN.search(t) and not (home_place(t) or WORLDWIDE.search(t)):
+    if (FOREIGN.search(t) or (country != "US" and (US_PLACE.search(t) or _names_country(t, ["usa", "united states", "us only", "us-only", "u.s."]))
+                              and not is_canadian(t))) and not (home_place(t) or WORLDWIDE.search(t)):
         return False
     m = MUST_LIVE.search((description or "")[:6000])
     if m and not home_place(m.group(1)) and not home_place(f"{location or ''} {t}"):
@@ -184,10 +258,12 @@ def remote_ok_for(location, country="US", title="", description=""):
         return True
     if home_place(loc):
         return True
-    if country == "US" and _state_of(loc):
+    if country == "US" and _state_of(loc) and not is_canadian(loc):
         return True
     if FOREIGN.search(loc.lower()):
         return False
+    if country != "US" and (_state_of(loc) or _names_country(loc, COUNTRY_ALIASES["US"][:6])):
+        return False      # a US-only job, and you're looking in another country
     return True       # just "Remote" with no country: assume open
 
 
