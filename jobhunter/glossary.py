@@ -34,6 +34,9 @@ SECTIONS = [
         ("Possible duplicate / Also on other sites", "After the ghost risk tag",
          "The same job is listed on more than one site (one card is shown), or another job here has the same company and "
          "a very similar title. Open the job to compare, apply once, and skip the extra copy."),
+        ("Part-time / Contract tag", "After the other tags",
+         "The job is part-time, or a contract, temporary or freelance job. Full-time jobs have no tag. Choose which job "
+         "types you see under Job types in My profile."),
         ("Sponsors visas / LMIA support", "After the other tags, only if you ticked a visa box in My profile",
          "The posting says the company sponsors work visas (US jobs) or supports an LMIA or work permit (Canadian jobs)."),
         ("No sponsorship", "After the other tags, only if you ticked a visa box and chose to see these jobs",

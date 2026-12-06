@@ -88,6 +88,9 @@ TOURS = {
         ('[data-tour="search"]', "Search for new jobs",
          "Click this once a day. It checks the job boards for new listings that fit your profile. "
          "The bar shows how far it's got, and new matches show up in the list as each job board answers."),
+        ('[data-tour="week"] summary', "This week",
+         "New jobs since yesterday, your weekly application goal and the morning search. Click this line to fold it "
+         "away or open it again; Job Hunter remembers which you chose."),
         ('[data-tour="tabs"]', "Job Status",
          "Every job sits in one tab: New, Saved, Applied, Interview, Offer, Rejected, Turned down, Ghosted or Skipped. "
          "The buttons on a job move it between tabs."),
@@ -221,7 +224,8 @@ function show(k){
   var live=steps.filter(function(s){return !s[0]||document.querySelector(s[0]);});
   if(!live.length)return; steps=live; i=Math.max(0,Math.min(k,steps.length-1)); clear();
   var s=steps[i], el=s[0]?document.querySelector(s[0]):null;
-  if(el){el.scrollIntoView({block:'center',behavior:'instant'});hi=el;}
+  if(el){var fold=el.parentElement&&el.parentElement.closest('details:not([open])');if(fold&&fold.id==='week-box')fold.open=true;
+  el.scrollIntoView({block:'center',behavior:'instant'});hi=el;}
   if(!hole){hole=document.createElement('div');hole.id='tourhole';document.body.appendChild(hole);
     addEventListener('scroll',place,true);addEventListener('resize',place);}
   place();
