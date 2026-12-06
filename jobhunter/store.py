@@ -204,6 +204,10 @@ def save_matches(jobs, profile):
     added = 0
     added_ids = {}
     for j in jobs:
+        if j.get("currency") and j["currency"] != config.currency(profile):
+            j = dict(j, salary_min=config.convert_pay(j.get("salary_min"), j["currency"], profile),
+                     salary_max=config.convert_pay(j.get("salary_max"), j["currency"], profile),
+                     currency=config.currency(profile))
         k = dedupe_key(j["company"], j["title"])
         if k in known and j.get("source") != "manual":
             note_sighting(con, known[k], j, now)
@@ -309,7 +313,7 @@ def add_manual(profile, url, title, company, location="", description="", salary
 def salary_str(r):
     a, b = r["salary_min"], r["salary_max"]
     if a and b and a != b:
-        return f"${int(a):,} - ${int(b):,}"
+        return f"{config.MONEY}{int(a):,} - {config.MONEY}{int(b):,}"
     if a or b:
-        return f"${int(a or b):,}"
+        return f"{config.MONEY}{int(a or b):,}"
     return ""

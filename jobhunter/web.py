@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import answers as ab
 from . import backup
 from . import verify
+from . import workauth
 from . import company
 from . import config
 from . import digest
@@ -220,7 +221,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{verify.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{verify.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -320,8 +321,20 @@ def _lines(v):
     return "\n".join(v or [])
 
 
+COUNTRY_CHOICES = (("US", "The United States"), ("CA", "Canada"), ("US,CA", "The United States and Canada"))
+
+
+def country_select(value):
+    """Where to search: the US, Canada or both. A code typed in an older version (like GB) is kept."""
+    v = (value or "US").replace(" ", "").upper()
+    opts = list(COUNTRY_CHOICES) + ([(v, v)] if v not in dict(COUNTRY_CHOICES) else [])
+    return ('<select id="remote_country" name="remote_country">'
+            + "".join(f'<option value="{c}"{" selected" if c == v else ""}>{esc(lab)}</option>' for c, lab in opts)
+            + "</select>")
+
+
 def fmt_pay(n):
-    return f"${n:,}" if n else "Any pay"
+    return f"{config.MONEY}{n:,}" if n else "Any pay"
 
 
 def pay_slider(p):
@@ -387,7 +400,7 @@ shows <b>Find company link</b> instead of Open listing and Pre-fill.</p>
 {pay_slider(p)}
 <div class="grid"><div><label>Your area for hybrid and on-site jobs (City, State)</label>{inp("location", s.get("location"))}</div>
 <div><label>Distance in miles (Adzuna and USAJOBS)</label>{inp("radius_miles", s.get("radius_miles"), "number")}</div>
-<div><label>Remote jobs must be open to people in (country code)</label>{inp("remote_country", s.get("remote_country"))}</div>
+<div><label for="remote_country">Search for jobs in</label>{country_select(s.get("remote_country"))}</div>
 <div><label>Ignore listings older than (days)</label>{inp("max_age_days", s.get("max_age_days"), "number")}</div>
 <div><label>Only show jobs with a Match of at least</label>{inp("min_match", s.get("min_match"), "number")}</div></div></div>
 
@@ -415,7 +428,15 @@ allow automated searching, so only their federal jobs show.</p></div>
 <div><label>Current or last employer</label>{inp("current_company", p.get("current_company"))}</div><div><label>Current or last title</label>{inp("current_title", p.get("current_title"))}</div>
 <div><label>Years of experience</label>{inp("years_experience", p.get("years_experience"), "number")}</div><div><label>Notice period / start date</label>{inp("notice_period", p.get("notice_period"))}</div>
 <div><label>Legally authorized to work in this country?</label>{yn("work_authorized", p.get("work_authorized"))}</div>
-<div><label>Need visa sponsorship?</label>{yn("needs_sponsorship", p.get("needs_sponsorship"))}</div></div></div>
+<div><label>Need visa sponsorship?</label>{yn("needs_sponsorship", p.get("needs_sponsorship"))}</div></div>
+<h3 class="sec" id="work-permit">Visa or work permit</h3>
+<div class="checks" style="margin-top:12px"><label><input type="checkbox" name="needs_h1b" value="1"{" checked" if p.get("needs_h1b") else ""}> I need H-1B visa sponsorship for jobs in the US</label>
+<label><input type="checkbox" name="needs_lmia" value="1"{" checked" if p.get("needs_lmia") else ""}> I need an LMIA or Canadian work permit for jobs in Canada</label></div>
+<label for="sponsor_filter">Jobs that say they won't sponsor, or are only for citizens or permanent residents</label>
+<select id="sponsor_filter" name="sponsor_filter">{"".join(f'<option value="{v}"{" selected" if (p.get("sponsor_filter") or "hide") == v else ""}>{lab}</option>' for v, lab in (("hide", "Hide them"), ("flag", "Show them with a warning tag")))}</select>
+<p class="mute">When a box is ticked, jobs in that country that say they sponsor get a tag, and pre-fill answers
+<b>Yes</b> when an application there asks if you'll need sponsorship. Only the posting's own words are read, so jobs that
+don't mention it aren't tagged.</p></div>
 
 <details class="card"><summary><b>Optional: more job sources (free API keys)</b></summary>
 <p class="mute">Adzuna covers jobs at local employers in any US city, which is the best source for on-site and hybrid roles.
@@ -487,6 +508,8 @@ def save_settings_form(p, f):
                 "website", "github", "timezone", "current_company", "current_title", "notice_period",
                 "work_authorized", "needs_sponsorship"):
         p[key] = (f.get(key) or [""])[0].strip()
+    p["needs_h1b"], p["needs_lmia"] = "needs_h1b" in f, "needs_lmia" in f
+    p["sponsor_filter"] = "flag" if (f.get("sponsor_filter") or [""])[0] == "flag" else "hide"
     p["years_experience"] = num((f.get("years_experience") or [""])[0])
     p["target_titles"] = split_lines((f.get("target_titles") or [""])[0])
     p["skills"] = [sk.norm(x) for x in split_commas((f.get("skills") or [""])[0])]
@@ -497,7 +520,7 @@ def save_settings_form(p, f):
     s["workplace"] = [w for w in f.get("workplace", []) if w in ("remote", "hybrid", "onsite")] or ["remote"]
     p["company_link_only"] = [b for b in verify.BOARD_NAMES if b in f.get("company_link_only", [])]
     s["location"] = (f.get("location") or [""])[0].strip()
-    s["remote_country"] = ((f.get("remote_country") or ["US"])[0].strip() or "US").upper()
+    s["remote_country"] = ((f.get("remote_country") or ["US"])[0].replace(" ", "").strip() or "US").upper()
     s["radius_miles"] = num((f.get("radius_miles") or [""])[0], 30)
     try:
         if "pay_min" in f or "pay_max" in f:
@@ -691,7 +714,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
-<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{freshness.tag(r)}{gpill}</div>
+<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{freshness.tag(r)}{gpill}{workauth.tag(dict(r), p)}</div>
 <div class="mute">{esc(r['company'])} · {esc(r['location'] or '')}{' · ' + sal if sal else ''} · {esc(r['source'])}</div>
 <div class="why">{esc(r['reasons'] or '')}</div>
 {f'<div class="why">{track_line(r)}</div>' if r['applied_at'] or r['interview_at'] else ''}
@@ -866,7 +889,7 @@ def job_page(p, job_id, flash=""):
     rname = resumes[r["resume"]]["label"] if resumes and r["resume"] < len(resumes) else "none"
     body = f"""<p><a href="/?s={r['status']}">&larr; Back</a></p>{flash_html(flash)}
 <h1>{esc(r['title'])}</h1><p class="mute">{esc(r['company'])} · {esc(r['location'] or '')} · {esc(r['workplace'] or '')} ·
-{salary_str(r) or 'pay not listed'} · status: {status_label(r['status'])}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''}</p>
+{salary_str(r) or 'pay not listed'} · status: {status_label(r['status'])}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''} {workauth.tag(dict(r), p)}</p>
 <div class="btns" data-tour="job-actions">{open_buttons(r, f, verify.only_boards(p))}
 {post_btn('/action', dict(f, do='applied'), 'Mark applied')}{post_btn('/action', dict(f, do='regen'), 'Rewrite cover letter')}
 {post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}{turn_down_btn(f) if r['status'] in ('applied', 'interview', 'offer', 'ghosted') else ''}{remove_btn(r, dict(f, back='/'))}</div>

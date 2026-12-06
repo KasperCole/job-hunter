@@ -9,7 +9,7 @@ import re
 import sys
 import webbrowser
 
-from . import answers, config, verify
+from . import answers, config, verify, workauth
 from .letters import draft_letters, full_name
 from .store import db
 
@@ -40,6 +40,13 @@ FIELD_RULES = [
 ]
 
 
+def _get(row, key):
+    try:
+        return row[key] or ""
+    except (KeyError, IndexError):
+        return ""
+
+
 def field_value(key, row, p):
     city = ", ".join(x for x in (p.get("city"), p.get("state")) if x)
     yn = lambda v: {"yes": "Yes", "no": "No"}.get((v or "").lower(), "")
@@ -52,7 +59,7 @@ def field_value(key, row, p):
         "city": city, "country": p.get("country", ""), "salary": config.salary_answer(p),
         "notice_period": p.get("notice_period", ""), "years": str(p.get("years_experience") or ""),
         "timezone": p.get("timezone", ""), "source": "Online job board",
-        "sponsorship": yn(p.get("needs_sponsorship")), "work_authorized": yn(p.get("work_authorized")),
+        "sponsorship": workauth.sponsorship_answer(p, _get(row, "location")), "work_authorized": yn(p.get("work_authorized")),
         "cover_letter": row["cover_letter"] or "",
     }.get(key, "")
 

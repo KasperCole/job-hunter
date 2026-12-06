@@ -41,6 +41,9 @@ DEFAULT_PROFILE = {
     "years_experience": 0,
     "work_authorized": "",        # "yes" / "no" / "" (leave the question for you to answer)
     "needs_sponsorship": "",      # "yes" / "no" / ""
+    "needs_h1b": False,           # I need H-1B visa sponsorship for US jobs (see workauth.py)
+    "needs_lmia": False,          # I need an LMIA / Canadian work permit for jobs in Canada
+    "sponsor_filter": "hide",     # jobs that say they won't sponsor: "hide" them or "flag" them with a tag
     "notice_period": "",
     "timezone": "",
     "resumes": [],                # [{"label": "Nursing", "file": "resumes/x.docx", "titles": ["Registered Nurse"]}]
@@ -58,7 +61,7 @@ DEFAULT_PROFILE = {
         "workplace": ["remote", "hybrid", "onsite"],
         "location": "",           # e.g. "New York, NY" (used for hybrid and on-site jobs)
         "radius_miles": 30,       # used by Adzuna; other sources match your metro area
-        "remote_country": "US",   # remote jobs must be open to people in this country
+        "remote_country": "US",   # where to look: "US", "CA" (Canada) or "US,CA" (both); remote jobs must be open there
         "min_salary": 0,          # pay range from the slider, $0 to $300,000 a year (0 = any pay)
         "max_salary": 0,          # top of the pay range (0 = no maximum)
         "exclude_words": ["intern", "internship"],
@@ -120,12 +123,38 @@ def _merge(base, over):
     return out
 
 
+# Pay is shown and compared in one currency: Canadian dollars when you search only Canada, US dollars
+# otherwise. Listings in the other currency are converted at this rough rate ("cad_per_usd" in profile.json
+# changes it).
+CAD_PER_USD = 1.38
+MONEY = "$"         # "$" or "CA$": set from the profile each time it's loaded, used wherever pay is shown
+
+
+def currency(p):
+    """'CAD' when the profile searches only Canada, else 'USD'."""
+    c = str(((p or {}).get("search") or {}).get("remote_country") or "US").replace(" ", "").upper()
+    return "CAD" if c == "CA" else "USD"
+
+
+def convert_pay(amount, from_cur, p):
+    """A yearly amount in from_cur ('USD'/'CAD') in the profile's currency."""
+    if not amount:
+        return amount
+    to = currency(p)
+    if (from_cur or "USD") == to:
+        return amount
+    rate = float((p or {}).get("cad_per_usd") or CAD_PER_USD)
+    return round(amount * rate) if to == "CAD" else round(amount / rate)
+
+
 def load_profile():
     p = path("profile.json")
     if not os.path.exists(p):
         return None
     with open(p, encoding="utf-8") as f:
         stored = json.load(f)
+    global MONEY
+    MONEY = "CA$" if currency(stored) == "CAD" else "$"
     keys = stored.get("api_keys") or {}
     if keys.get("usajobs_key") and "usajobs_enabled" not in keys:
         keys["usajobs_enabled"] = True      # set up before the on/off switch existed: keep it on
