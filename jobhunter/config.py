@@ -52,6 +52,7 @@ DEFAULT_PROFILE = {
     "tour_seen": [],              # pages whose tour you've finished or skipped
     "setup": "done",              # "started" while a new user is going through the setup walkthrough
     "setup_step": 1,              # the walkthrough step to come back to if you leave part way
+    "company_link_only": [],      # job boards whose own links to skip, e.g. ["himalayas"] (see verify.py)
     "search": {
         "keywords": [],           # what to search job boards for (built from your titles)
         "workplace": ["remote", "hybrid", "onsite"],

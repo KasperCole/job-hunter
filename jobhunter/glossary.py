@@ -24,6 +24,13 @@ SECTIONS = [
          "How likely the listing is a ghost job: one left up without anyone really hiring, or a scam. Low, Some, High "
          "or Very high, scored 0 to 100 from things like how long it has been up and how often it's reposted. "
          "Click the tag for details. It's an estimate, not proof."),
+        ("✓ Company site / Not on company site", "After the ghost risk tag, on jobs from job boards",
+         "For jobs found on a job board (RemoteOK, Himalayas, Remotive, Jobicy, or a LinkedIn or Indeed link you added). "
+         "\"✓ Company site\" means the same job is on the company's own job board, and Open listing and Pre-fill use the "
+         "company's link. \"Not on company site\" means their board doesn't list it, so it may be closed or not real. "
+         "The check runs when you open the job. For boards you chose under \"Use only the company's own link\" in My "
+         "profile, it also runs after each search, and until the company's link is found the job shows Find company link "
+         "instead of Open listing and Pre-fill."),
         ("Possible duplicate / Also on other sites", "After the ghost risk tag",
          "The same job is listed on more than one site (one card is shown), or another job here has the same company and "
          "a very similar title. Open the job to compare, apply once, and skip the extra copy."),
