@@ -55,6 +55,7 @@ DEFAULT_PROFILE = {
     "tour_seen": [],              # pages whose tour you've finished or skipped
     "setup": "done",              # "started" while a new user is going through the setup walkthrough
     "setup_step": 1,              # the walkthrough step to come back to if you leave part way
+    "company_link_only": [],      # job boards whose own links to skip, e.g. ["himalayas"] (see verify.py)
     "job_types": ["full_time", "part_time", "contract"],   # which to show; see jobtype.py
     "part_time_min_hourly": "",   # lowest hourly pay for part-time jobs ("" = your yearly minimum / 2,080)
     "search": {

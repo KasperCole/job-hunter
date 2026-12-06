@@ -1,7 +1,7 @@
 """One full search: fetch listings, keep the ones that fit, draft cover letters for the best."""
 import time
 
-from . import config, sources, week
+from . import config, sources, verify, week
 from .letters import draft_letters
 from .store import db, save_matches
 
@@ -55,6 +55,17 @@ def run_search(profile, log=print, letters=20, progress=None, clock=time.monoton
     n, by_claude = draft_letters(profile, limit=letters)
     if n:
         log(f"Drafted {n} cover letters" + (f" ({by_claude} by Claude)." if by_claude else "."))
+    boards = verify.only_boards(profile)
+    if boards:
+        try:
+            def step(i, n):
+                state["last"] = f"Finding company links for {', '.join(verify.BOARD_NAMES[b] for b in sorted(boards))} jobs ({i} of {n})"
+                report()
+            found, checked = verify.check_company_only(db(), boards, progress=step)
+            if checked:
+                log(f"Found the company's own posting for {found} of {checked} jobs whose board links are turned off.")
+        except Exception as e:
+            log(f"Company-link check stopped: {e}")
     total = db().execute("SELECT COUNT(*) FROM jobs WHERE status='new'").fetchone()[0]
     log(f"{total} matches are waiting for your review.")
     week.save_run(config.path("last_search.json"), added=added, waiting=total)

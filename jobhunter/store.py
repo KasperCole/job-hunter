@@ -87,7 +87,9 @@ def db():
         stage TEXT, job_id TEXT, note TEXT)""")
     people.setup(con)    # contacts and referrals, per company
     stats.setup(con)     # every site each job was seen on
-    company.setup(con)   # saved company info lookups
+    company.setup(con)
+    from . import verify
+    verify.setup(con)    # company-site check for job board listings   # saved company info lookups
     return con
 
 

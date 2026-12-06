@@ -126,8 +126,14 @@ def rate(r, now=None):
         reasons.append((45, f"Possible scam: the text mentions \"{bit}\". Real employers don't interview only over chat apps, "
                         "ask you to buy equipment, send checks, or use personal email addresses."))
 
-    # 5. Where it was found.
-    if source in OWN_SITE_SOURCES or (source == "manual" and OWN_SITE_HOSTS.search(url) and not BOARD_HOSTS.search(url)):
+    # 5. Where it was found, and whether the company's own job board has it (verify.py).
+    vs = get("verify_status")
+    if vs == "confirmed":
+        good.append("Confirmed on the company's own job board.")
+    elif vs == "not_listed":
+        reasons.append((25, "Not found on the company's own job board when Job Hunter checked. The posting may have "
+                        "closed, or it may never have been a real opening."))
+    elif source in OWN_SITE_SOURCES or (source == "manual" and OWN_SITE_HOSTS.search(url) and not BOARD_HOSTS.search(url)):
         good.append("Found on the company's own careers site.")
     elif source == "manual" and BOARD_HOSTS.search(url):
         reasons.append((10, "Found on a job board, not the company's own careers site. Look for the same job on their "

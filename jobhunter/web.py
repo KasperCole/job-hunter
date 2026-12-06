@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
 from . import backup
+from . import verify
 from . import jobtype
 from . import workauth
 from . import company
@@ -222,7 +223,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{jobtype.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{verify.CSS}{jobtype.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -239,6 +240,20 @@ def post_btn(action, fields, label, primary=False, confirm=""):
 
 
 REMOVE_ASK = "Remove this job you added? It will be deleted from Job Hunter."
+
+
+def open_buttons(r, f, boards, on_card=False):
+    """Pre-fill and Open listing, or, for a job from a board whose links you turned off that hasn't been found on
+    the company's site yet, a pointer to the company-site check."""
+    if verify.company_only(r, boards):
+        name = verify.BOARD_NAMES[verify.held_board(r, boards)]
+        tip = f"{name} links are turned off in My profile. The job page finds the company's own posting."
+        if on_card:
+            return (f'<a class="b p" href="/job?id={urllib.parse.quote(r["id"])}#verify" title="{esc(tip)}">'
+                    f'Find company link</a>')
+        return f'<a class="b" href="#verify" title="{esc(tip)}">No company link yet</a>'
+    return (post_btn("/action", dict(f, do="fill"), "Pre-fill application", True)
+            + f'<a class="b" href="{esc(r["apply_url"])}" target="_blank" rel="noopener">Open listing</a>')
 
 
 def remove_btn(r, f):
@@ -379,6 +394,11 @@ which resume goes with which job, and tick your skills, one step at a time.</spa
 <label>Skip jobs whose title contains (comma separated)</label>{inp("exclude_words", ", ".join(s.get("exclude_words") or []))}
 <label>Work arrangement</label><div class="checks">
 {''.join(f'<label><input type="checkbox" name="workplace" value="{v}"{" checked" if v in wp else ""}> {lab}</label>' for v, lab in (("remote", "Remote"), ("hybrid", "Hybrid"), ("onsite", "On-site")))}</div>
+<label>Use only the company's own link for jobs from</label><div class="checks">
+{''.join(f'<label><input type="checkbox" name="company_link_only" value="{b}"{" checked" if b in verify.only_boards(p) else ""}> {n}</label>' for b, n in verify.BOARD_NAMES.items())}</div>
+<p class="mute" style="margin:4px 0 0">For boards whose links don't work well for you. Their jobs never open or pre-fill the
+board's link: after each search Job Hunter looks for the same job on the company's own site, and until it's found the job
+shows <b>Find company link</b> instead of Open listing and Pre-fill.</p>
 <label id="job-type">Job types</label><div class="checks">
 {''.join(f'<label><input type="checkbox" name="job_types" value="{v}"{" checked" if v in jobtype.chosen(p) else ""}> {lab}</label>' for v, lab in jobtype.TYPES)}</div>
 <div class="grid"><div><label for="pt_hourly">Part-time minimum pay, per hour ({config.MONEY})</label><input type="text" inputmode="decimal" id="pt_hourly" name="part_time_min_hourly" value="{jobtype.part_time_min_hourly(p, config.pay_target(p)):g}"></div></div>
@@ -505,6 +525,7 @@ def save_settings_form(p, f):
     s["keywords"] = split_lines((f.get("keywords") or [""])[0])
     s["exclude_words"] = split_commas((f.get("exclude_words") or [""])[0])
     s["workplace"] = [w for w in f.get("workplace", []) if w in ("remote", "hybrid", "onsite")] or ["remote"]
+    p["company_link_only"] = [b for b in verify.BOARD_NAMES if b in f.get("company_link_only", [])]
     p["job_types"] = [k for k, _ in jobtype.TYPES if k in f.get("job_types", [])] or ["full_time"]
     if "part_time_min_hourly" in f:
         try:
@@ -623,6 +644,7 @@ def status_buttons(r, f):
 
 def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fresh=False, age=None, kw=""):
     con = db()
+    held = verify.only_boards(p)
     insights.mark_ghosted(con)
     counts = {s: con.execute("SELECT COUNT(*) FROM jobs WHERE status=?", (s,)).fetchone()[0] for s in STATUSES}
     q, args = "SELECT * FROM jobs WHERE status=?", [status]
@@ -692,9 +714,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         f = {"id": r["id"], "back": back}
         acts = []
         if status in ("new", "saved"):
-            acts += [post_btn("/action", dict(f, do="fill"), "Pre-fill application", True),
-                     f'<a class="b" href="{esc(r["apply_url"])}" target="_blank" rel="noopener">Open listing</a>',
-                     post_btn("/action", dict(f, do="applied"), "Mark applied")]
+            acts += [open_buttons(r, f, held, on_card=True), post_btn("/action", dict(f, do="applied"), "Mark applied")]
             if status == "new":
                 acts.append(post_btn("/action", dict(f, do="saved"), "Save for later"))
             acts.append(post_btn("/action", dict(f, do="skipped"), "Skip"))
@@ -706,7 +726,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         sal = salary_str(r)
         newtag = '<span class="newbadge" title="Found in the last 24 hours">New</span>' if week.is_new(r["first_seen"]) else ""
         gpill = ghost.pill(ghost.rate(r)) if status in ("new", "saved", "applied", "ghosted") else ""
-        gpill += stats.pill(r, dups, seen_on, company_key)
+        gpill += stats.pill(r, dups, seen_on, company_key) + verify.pill(r)
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
@@ -904,8 +924,7 @@ def job_page(p, job_id, flash=""):
     body = f"""<p><a href="/?s={r['status']}">&larr; Back</a></p>{flash_html(flash)}
 <h1>{esc(r['title'])}</h1><p class="mute">{esc(r['company'])} · {esc(r['location'] or '')} · {esc(r['workplace'] or '')} ·
 {salary_str(r) or 'pay not listed'} · status: {status_label(r['status'])}{esc(' (' + stage_text(r) + ')') if stage_text(r) else ''} {workauth.tag(dict(r), p)}</p>
-<div class="btns" data-tour="job-actions">{post_btn('/action', dict(f, do='fill'), 'Pre-fill application', True)}
-<a class="b" href="{esc(r['apply_url'])}" target="_blank" rel="noopener">Open listing</a>
+<div class="btns" data-tour="job-actions">{open_buttons(r, f, verify.only_boards(p))}
 {post_btn('/action', dict(f, do='applied'), 'Mark applied')}{post_btn('/action', dict(f, do='regen'), 'Rewrite cover letter')}
 {post_btn('/action', dict(f, do='skipped', back='/'), 'Skip')}{turn_down_btn(f) if r['status'] in ('applied', 'interview', 'offer', 'ghosted') else ''}{remove_btn(r, dict(f, back='/'))}</div>
 <div class="card" data-tour="scores"><b>Match {r['score']}/100</b> <span class="mute">{esc(r['reasons'] or '')}</span><br>
@@ -914,7 +933,7 @@ def job_page(p, job_id, flash=""):
 <b>Missing:</b> {esc(", ".join(missing) or "nothing it lists")}
 {('<br><b>Watch:</b> ' + esc("; ".join(flags))) if flags else ''}<br><b>Resume used:</b> {esc(rname)}
 <br><a href="/how">How scoring works</a> · <a href="/skills/pick">Have a missing skill? Tick it in your skills</a></div>
-{stage_card(r, back)}{company.card(con, company_key(r['company']), r['company'], job_id)}{job_drafts(p, con, r)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{ghost.card(ghost.rate(r))}{stats.dup_card(con, r, company_key, status_label)}{STAGE_LIST}
+{stage_card(r, back)}{company.card(con, company_key(r['company']), r['company'], job_id)}{job_drafts(p, con, r)}{people.card(con, r, back)}{company_notes_card(con, r, back)}{verify.card(r, verify.only_boards(p))}{ghost.card(ghost.rate(r))}{stats.dup_card(con, r, company_key, status_label)}{STAGE_LIST}
 <div class="card" data-tour="letter"><b>Cover letter</b> <span class="mute">(edit and save; pre-fill uses this text)</span>
 <form method="post" action="/letter"><input type="hidden" name="id" value="{esc(job_id)}">
 <textarea class="letter" name="letter">{esc(r['cover_letter'] or '')}</textarea>
@@ -1591,6 +1610,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/phone", phone_post(self.path, form))
         if self.path.startswith("/offers/"):
             return self._redirect("/offers", offers_post(self.path, form))
+        if self.path == "/verify":
+            con = db()
+            r = con.execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            if not r:
+                return self._send("Job not found", 404)
+            res = verify.check_and_save(con, r)
+            r = con.execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
+            boards = verify.only_boards(p)
+            return self._send(verify.body(r) + (verify.company_only_note(r, boards) if verify.company_only(r, boards) else "")
+                              + ("<span data-changed hidden></span>" if res["status"] == "confirmed" else ""))
+        if self.path == "/verify/board":
+            verify.use_board_link(db(), g("id"), verify.only_boards(p))
+            return self._redirect(f"/job?id={urllib.parse.quote(g('id'))}#verify")
         if self.path == "/company/lookup":
             con = db()
             r = con.execute("SELECT * FROM jobs WHERE id=?", (g("id"),)).fetchone()
@@ -1752,6 +1784,10 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("UPDATE jobs SET followed_up_at=?, updated=? WHERE id=?", (now, now, jid))
             con.commit()
             msg = "Noted that you followed up."
+        elif action == "fill" and verify.company_only(
+                con.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone() or {}, verify.only_boards(p)):
+            msg = ("This job hasn't been found on the company's own site yet, so there's nothing to pre-fill. "
+                   "Its job page looks for the company's link.")
         elif action == "fill" and IN_DOCKER:
             msg = DOCKER_FILL_MSG
         elif action == "fill":

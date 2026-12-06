@@ -9,7 +9,7 @@ import re
 import sys
 import webbrowser
 
-from . import answers, config, workauth
+from . import answers, config, verify, workauth
 from .letters import draft_letters, full_name
 from .store import db
 
@@ -112,6 +112,18 @@ def fill(job_id, profile):
     row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     if not row:
         sys.exit(f"No job with id {job_id}")
+    if verify.due(row):
+        print("Looking for this job on the company's own site first...")
+        res = verify.check_and_save(con, row)
+        print({"confirmed": "Found it there; pre-filling the company's own application.",
+               "not_listed": "The company's job board doesn't list it; using the job board's link."}.get(
+                   res["status"], "Couldn't confirm it on the company's site; using the job board's link."))
+        row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    boards = verify.only_boards(profile)
+    if verify.company_only(row, boards):
+        print(f"This job came from {verify.BOARD_NAMES[verify.held_board(row, boards)]} and wasn't found on the company's "
+              "own site, so there's nothing to open. That board's links are turned off in My profile.")
+        return
     if not row["cover_letter"]:
         draft_letters(profile, job_id=job_id)
         row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
