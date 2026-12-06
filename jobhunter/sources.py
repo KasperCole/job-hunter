@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import jobtype
 from .config import UA, load_companies
 from .locations import countries_of, is_canadian, workplace
 from .resume import US_STATES
@@ -91,7 +92,7 @@ def pay_line(desc):
 
 
 def job(source, sid, title, company, location, url, apply_url, description, posted=None,
-        salary=(None, None), workplace_hint=None):
+        salary=(None, None), workplace_hint=None, job_type=None):
     desc = description or ""
     return {
         "id": f"{source}:{sid}", "source": source, "title": html.unescape(title or "").strip(),
@@ -100,6 +101,7 @@ def job(source, sid, title, company, location, url, apply_url, description, post
         "posted": posted.isoformat() if posted else None,
         "salary_min": salary[0] or None, "salary_max": salary[1] or None,
         "workplace": workplace(location, desc, workplace_hint),
+        "job_type": jobtype.normalize(job_type),
         "currency": pay_currency(location, desc),
     }
 
@@ -126,7 +128,7 @@ def src_remotive(q):
             out.append(job("remotive", j.get("id"), j.get("title"), j.get("company_name"),
                            j.get("candidate_required_location") or "Remote", j.get("url"), j.get("url"),
                            strip_html(j.get("description")), parse_date(j.get("publication_date")),
-                           parse_salary(j.get("salary")), "remote"))
+                           parse_salary(j.get("salary")), "remote", j.get("job_type")))
     return out
 
 
@@ -140,7 +142,7 @@ def src_remoteok(q):
                        j.get("location") or "Remote", j.get("url"), j.get("apply_url") or j.get("url"),
                        strip_html(j.get("description")) + "\nTags: " + ", ".join(j.get("tags") or []),
                        parse_date(j.get("epoch") or j.get("date")),
-                       (j.get("salary_min"), j.get("salary_max")), "remote"))
+                       (j.get("salary_min"), j.get("salary_max")), "remote", jobtype.from_tags(j.get("tags"))))
     return out
 
 
@@ -156,7 +158,7 @@ def src_himalayas(q):
             out.append(job("himalayas", j.get("guid") or j.get("applicationLink"), j.get("title"),
                            j.get("companyName"), loc, j.get("applicationLink"), j.get("applicationLink"),
                            strip_html(j.get("description") or j.get("excerpt")), parse_date(j.get("pubDate")),
-                           (j.get("minSalary"), j.get("maxSalary")), "remote"))
+                           (j.get("minSalary"), j.get("maxSalary")), "remote", j.get("employmentType")))
     return out
 
 
@@ -169,7 +171,7 @@ def src_jobicy(q):
             out.append(job("jobicy", j.get("id"), j.get("jobTitle"), j.get("companyName"), j.get("jobGeo"),
                            j.get("url"), j.get("url"), strip_html(j.get("jobDescription")),
                            parse_date(j.get("pubDate")), (j.get("annualSalaryMin"), j.get("annualSalaryMax")),
-                           "remote"))
+                           "remote", j.get("jobType")))
     return out
 
 
@@ -270,7 +272,7 @@ def _usajobs_item(item, seen):
     return job("usajobs", sid, d.get("PositionTitle"), agency, "Remote, United States" if remote else places,
                d.get("PositionURI"), (d.get("ApplyURI") or [d.get("PositionURI")])[0],
                strip_html("\n".join(p for p in parts if p)), parse_date(d.get("PublicationStartDate")),
-               (lo, hi), hint)
+               (lo, hi), hint, [x.get("Name") for x in d.get("PositionSchedule") or [] if isinstance(x, dict)] or None)
 
 
 def usajobs_test(email, key):
@@ -352,7 +354,7 @@ def src_lever(company):
             strip_html(l.get("content", "")) for l in j.get("lists") or [])
         out.append(job("lever", j.get("id"), j.get("text"), company.title(), loc, j.get("hostedUrl"),
                        j.get("applyUrl") or (j.get("hostedUrl", "") + "/apply"), desc,
-                       parse_date(j.get("createdAt")), sal, j.get("workplaceType")))
+                       parse_date(j.get("createdAt")), sal, j.get("workplaceType"), cats.get("commitment")))
     return out
 
 
@@ -370,7 +372,7 @@ def src_ashby(board):
                        ", ".join(l for l in locs if l), j.get("jobUrl"),
                        j.get("applyUrl") or (j.get("jobUrl", "") + "/application"),
                        j.get("descriptionPlain") or strip_html(j.get("descriptionHtml")),
-                       parse_date(j.get("publishedAt")), parse_salary(comp), hint))
+                       parse_date(j.get("publishedAt")), parse_salary(comp), hint, j.get("employmentType")))
     return out
 
 
@@ -495,7 +497,8 @@ def src_workday(entry, terms, targets, fetch=None, post=None, sleep=time.sleep, 
             url = info.get("externalUrl") or site + path
             out.append(job("workday", f"{tenant}-{path.rsplit('_', 1)[-1]}", title, entry.get("name") or tenant.title(),
                            loc or ("Remote" if mode == "remote" else ""), url, url.rstrip("/") + "/apply", desc,
-                           parse_date(info.get("startDate")), parse_salary(pay_line(desc)), mode))
+                           parse_date(info.get("startDate")), parse_salary(pay_line(desc)), mode,
+                           info.get("timeType") or p.get("timeType")))
     return out
 
 

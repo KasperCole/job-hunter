@@ -6,6 +6,7 @@ import re
 import sqlite3
 
 from . import company
+from . import jobtype
 from . import config
 from . import people
 from . import stats
@@ -25,7 +26,9 @@ LATER_COLUMNS = {"applied_at": "TEXT", "interview_at": "TEXT", "followed_up_at":
                  # ghost job rating: the last search that still found the job, and how often it was reposted
                  "last_seen": "TEXT", "repost_count": "INTEGER",
                  # add to calendar
-                 "next_interview_time": "TEXT", "interview_minutes": "INTEGER"}
+                 "next_interview_time": "TEXT", "interview_minutes": "INTEGER",
+                 # full_time / part_time / contract (jobtype.py)
+                 "job_type": "TEXT"}
 # Rounds of interviews, in order. A job marked "interview" starts at Interview 1.
 INTERVIEW_STAGES = ["Phone screen", "Interview 1", "Interview 2", "Interview 3", "Final round"]
 
@@ -227,13 +230,13 @@ def save_matches(jobs, profile):
         score, reasons, ridx, g = a
         con.execute("""INSERT OR IGNORE INTO jobs (id, source, title, company, location, workplace, url, apply_url,
             description, posted, salary_min, salary_max, score, fit, fit_label, matched, missing, flags, reasons,
-            resume, status, first_seen, updated, last_seen)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?)""",
+            resume, status, first_seen, updated, last_seen, job_type)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?)""",
                     (j["id"], j["source"], j["title"], j["company"], j["location"], j["workplace"], j["url"],
                      j["apply_url"], j["description"], j["posted"], j["salary_min"], j["salary_max"], score,
                      g["fit"], g["label"], json.dumps(g["matched"]), json.dumps(g["missing"]),
                      json.dumps(g["flags"]), "; ".join(reasons), ridx, now.isoformat(), now.isoformat(),
-                     now.isoformat()))
+                     now.isoformat(), jobtype.detect(j)))
         stats.note(con, j["id"], j.get("source"), j.get("url"), now.isoformat())
         added_ids[k] = j["id"]
         added += 1
@@ -299,11 +302,11 @@ def add_manual(profile, url, title, company, location="", description="", salary
     con = db()
     con.execute("""INSERT OR REPLACE INTO jobs (id, source, title, company, location, workplace, url, apply_url,
         description, salary_min, salary_max, score, fit, fit_label, matched, missing, flags, reasons, resume, status,
-        first_seen, updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?)""",
+        first_seen, updated, job_type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?)""",
                 (j["id"], "manual", title, company, location, j["workplace"], url, j["apply_url"], description,
                  j["salary_min"], j["salary_max"], 100, g["fit"],
                  g["label"], json.dumps(g["matched"]), json.dumps(g["missing"]), json.dumps(g["flags"]),
-                 "added by you", ridx, now, now))
+                 "added by you", ridx, now, now, jobtype.detect(j)))
     con.commit()
     return j["id"]
 

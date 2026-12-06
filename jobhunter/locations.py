@@ -211,6 +211,11 @@ def is_local(job_location, user_city, user_state="", strict=False):
     return False
 
 
+# A currency tag in the title, as in "Customer Success Manager - West (CAD)", marks a posting in that country.
+FOREIGN_PAY = re.compile(r"(?i)[(\[](cad|ca\$|gbp|eur|aud|nzd|inr|mxn|brl|usd)[)\]]")
+HOME_CURRENCY = {"US": "usd", "CA": "cad", "GB": "gbp", "AU": "aud", "IN": "inr", "DE": "eur"}
+
+
 def _names_country(text, aliases):
     low = (text or "").lower()
     return any(re.search(r"(?<![a-z])" + re.escape(a) + r"(?![a-z])", low) for a in aliases)
@@ -250,6 +255,9 @@ def _remote_ok_one(location, country, title, description):
     if (FOREIGN.search(t) or (country != "US" and (US_PLACE.search(t) or _names_country(t, ["usa", "united states", "us only", "us-only", "u.s."]))
                               and not is_canadian(t))) and not (home_place(t) or WORLDWIDE.search(t)):
         return False
+    pay = FOREIGN_PAY.search(t)
+    if pay and HOME_CURRENCY.get(country) != pay.group(1).lower().replace("ca$", "cad"):
+        return False        # "Customer Success Manager - West (CAD)": paid in another country's currency
     m = MUST_LIVE.search((description or "")[:6000])
     if m and not home_place(m.group(1)) and not home_place(f"{location or ''} {t}"):
         return False

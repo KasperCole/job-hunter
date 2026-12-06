@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import answers as ab
 from . import backup
+from . import jobtype
 from . import workauth
 from . import company
 from . import config
@@ -130,6 +131,7 @@ a{color:var(--acc)}table.heat th a{color:var(--ink)}.due{color:var(--warn);font-
 table.heat{border-collapse:collapse;font-size:13px;min-width:100%}table.heat th,table.heat td{border:1px solid var(--line);padding:6px 8px;text-align:center}
 table.heat th{font-weight:600;background:var(--card)}table.heat th.role{text-align:left;white-space:nowrap}table.heat th.sk{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;vertical-align:bottom;padding:8px 4px}
 table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:22px;background:var(--acc);border-radius:5px;min-width:2px}.bar.rej{background:var(--rej)}.bar.dec{background:var(--mute)}
+.weekbox>summary{cursor:pointer;padding:6px 0;list-style-position:inside}.weekbox>summary .mute{margin-left:6px}
 h3.sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 -4px}
 .filters{display:flex;gap:6px 28px;flex-wrap:wrap}.filters nav{margin:8px 0 4px}
 .frow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0}
@@ -220,7 +222,7 @@ def shell(title, body, refresh=False, search=True, page=None):
     tour = guide.tour_script(page, auto) if p else ""
     out = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
            f'content="width=device-width,initial-scale=1">{meta}<title>{esc(title)}</title>'
-           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
+           f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{jobtype.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
            f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
@@ -377,6 +379,11 @@ which resume goes with which job, and tick your skills, one step at a time.</spa
 <label>Skip jobs whose title contains (comma separated)</label>{inp("exclude_words", ", ".join(s.get("exclude_words") or []))}
 <label>Work arrangement</label><div class="checks">
 {''.join(f'<label><input type="checkbox" name="workplace" value="{v}"{" checked" if v in wp else ""}> {lab}</label>' for v, lab in (("remote", "Remote"), ("hybrid", "Hybrid"), ("onsite", "On-site")))}</div>
+<label id="job-type">Job types</label><div class="checks">
+{''.join(f'<label><input type="checkbox" name="job_types" value="{v}"{" checked" if v in jobtype.chosen(p) else ""}> {lab}</label>' for v, lab in jobtype.TYPES)}</div>
+<div class="grid"><div><label for="pt_hourly">Part-time minimum pay, per hour ({config.MONEY})</label><input type="text" inputmode="decimal" id="pt_hourly" name="part_time_min_hourly" value="{jobtype.part_time_min_hourly(p, config.pay_target(p)):g}"></div></div>
+<p class="mute" style="margin:4px 0 0">Part-time jobs are checked against this hourly amount instead of your yearly pay range
+(it starts at your yearly minimum divided by 2,080 hours). Jobs that don't list pay are kept.</p>
 {pay_slider(p)}
 <div class="grid"><div><label>Your area for hybrid and on-site jobs (City, State)</label>{inp("location", s.get("location"))}</div>
 <div><label>Distance in miles (Adzuna and USAJOBS)</label>{inp("radius_miles", s.get("radius_miles"), "number")}</div>
@@ -498,6 +505,15 @@ def save_settings_form(p, f):
     s["keywords"] = split_lines((f.get("keywords") or [""])[0])
     s["exclude_words"] = split_commas((f.get("exclude_words") or [""])[0])
     s["workplace"] = [w for w in f.get("workplace", []) if w in ("remote", "hybrid", "onsite")] or ["remote"]
+    p["job_types"] = [k for k, _ in jobtype.TYPES if k in f.get("job_types", [])] or ["full_time"]
+    if "part_time_min_hourly" in f:
+        try:
+            got = jobtype.read_hourly((f.get("part_time_min_hourly") or [""])[0])
+            # Leave it unset while it's just the yearly minimum / 2,080, so it follows the pay range.
+            p["part_time_min_hourly"] = "" if got is None or got == jobtype.part_time_min_hourly(
+                {}, config.pay_target(p)) and not p.get("part_time_min_hourly") else got
+        except ValueError as e:
+            p["_pay_error"] = str(e)
     s["location"] = (f.get("location") or [""])[0].strip()
     s["remote_country"] = ((f.get("remote_country") or ["US"])[0].replace(" ", "").strip() or "US").upper()
     s["radius_miles"] = num((f.get("radius_miles") or [""])[0], 30)
@@ -694,6 +710,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
         missing = json.loads(r["missing"] or "[]")
         wp_label = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}.get(r["workplace"], "")
         cards.append(f"""<div class="card" data-tour="card"><div class="row"><div>
+<div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{freshness.tag(r)}{gpill}{jobtype.pill(r["job_type"] or jobtype.detect(r))}</div>
 <div class="t">{newtag}<a href="/job?id={urllib.parse.quote(r['id'])}">{esc(r['title'])}</a><span class="pill">{wp_label}</span>{freshness.tag(r)}{gpill}{workauth.tag(dict(r), p)}</div>
 <div class="mute">{esc(r['company'])} · {esc(r['location'] or '')}{' · ' + sal if sal else ''} · {esc(r['source'])}</div>
 <div class="why">{esc(r['reasons'] or '')}</div>
@@ -772,8 +789,25 @@ def top_box(p, con, n_new, back):
     sched = morning_time()
     applied = [r[0] for r in con.execute("SELECT applied_at FROM jobs WHERE applied_at IS NOT NULL")]
     cron = "" if os.name == "nt" else week.cron_line(morning_args(), config.APP_DIR, "07:00")
-    return (week.new_line(n_new, "/?s=new&new=1", week.last_run(config.path("last_search.json")), sched)
-            + week.goal_card(applied, week.goal(p), back) + week.morning_form(sched, cron))
+    target = week.goal(p)
+    this = week.weekly_counts(applied)[-1][1]
+    inner = (week.new_line(n_new, "/?s=new&new=1", week.last_run(config.path("last_search.json")), sched)
+             + week.goal_card(applied, target, back) + week.morning_form(sched, cron))
+    summary = (f"{this} of {target} applications · "
+               + (f"{n_new} new since yesterday" if n_new else "no new jobs since yesterday"))
+    return week_box(summary, inner)
+
+
+def week_box(summary, inner):
+    """The week at a glance (new since yesterday, weekly goal, morning search) in a section you can fold away.
+    It starts open and remembers, in this browser, whether you folded it."""
+    return (f'<details id="week-box" class="weekbox" data-tour="week" open><summary title="Click to show or hide this week at a glance"><b>This week</b> '
+            f'<span class="mute">{esc(summary)}</span></summary>{inner}</details>' + WEEK_JS)
+
+
+WEEK_JS = """<script>(function(){var d=document.getElementById('week-box');if(!d)return;
+try{if(localStorage.getItem('jh_week_open')==='0')d.open=false;}catch(e){}
+d.addEventListener('toggle',function(){try{localStorage.setItem('jh_week_open',d.open?'1':'0');}catch(e){}});})();</script>"""
 
 
 STAGE_LIST = ('<datalist id="stages">' + "".join(f'<option value="{esc(x)}">' for x in STAGE_SUGGESTIONS)

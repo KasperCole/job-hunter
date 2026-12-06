@@ -7,6 +7,7 @@ Fit   (0-100): the share of the skills the listing asks for that are on your res
 import re
 
 from . import config
+from . import jobtype
 from . import skills as sk
 from . import workauth
 from .locations import is_local, remote_ok_for
@@ -123,15 +124,33 @@ def score_job(j, profile, rlow):
     if asked and yrs and min(asked) > yrs + 2:
         score -= 10
         reasons.append(f"asks for {min(asked)}+ years")
+    # job type
+    jt = jobtype.detect(j)
+    if jt not in jobtype.chosen(profile):
+        return None
+    if jt != "full_time":
+        reasons.append(jobtype.LABEL[jt].lower())
     # pay
     floor = config.pay_target(profile)
     smin, smax = j.get("salary_min"), j.get("salary_max")
-    if floor and smax and smax < floor:
+    if jt == "part_time":
+        # Part-time pay is judged per hour (yearly figures here are hourly x 2,080), so a part-time job isn't held
+        # to a full-time yearly target. Your maximum doesn't apply either.
+        hourly = jobtype.part_time_min_hourly(profile, floor)
+        per = jobtype.HOURS_A_YEAR
+        if smax and hourly and smax / per < hourly - 0.005:
+            return None
+        if smin and hourly and smin / per >= hourly:
+            score += 10
+            reasons.append(f"pay {config.MONEY}{smin / per:,.2f}+/hr")
+    elif floor and smax and smax < floor:
         return None
     cap = config.pay_cap(profile)
-    if cap and smin and smin > cap:
+    if jt == "part_time":
+        pass
+    elif cap and smin and smin > cap:
         return None  # even the lowest listed pay is above your maximum
-    if smin and floor and smin >= floor:
+    elif smin and floor and smin >= floor:
         score += 10
         reasons.append(f"pay {config.MONEY}{int(smin):,}+")
     elif smax and (not floor or smax >= floor):
