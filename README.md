@@ -59,7 +59,7 @@ Job Hunter only uses official public APIs and companies' own public job boards. 
 | Bank, credit union, insurance and utility career sites on Workday (also in `data/companies.json`) | Jobs at banks such as PNC, Capital One, U.S. Bank and Truist, credit unions such as BECU and SECU, banking-software companies such as Fiserv, FIS, Q2 and Alkami, insurers such as Nationwide, Allstate, Travelers, USAA and GEICO, and utilities such as Duke Energy, Xcel Energy and Central Hudson. Only jobs whose title is close to one of your target titles are kept. Workday limits how fast its sites can be read, so they're searched a few at a time, and a job whose full posting wouldn't load still shows, marked "full posting not loaded". To add another bank or credit union, copy the address of its careers page (it looks like `https://<company>.wd5.myworkdayjobs.com/<site>`) into the `workday` list. | No |
 | The Muse | Jobs in your city, plus remote jobs | No |
 | Remotive, RemoteOK, Himalayas, Jobicy | Remote jobs | No |
-| [Adzuna](https://developer.adzuna.com/) | Jobs at local employers in any US city, within a distance you choose. The best source for on-site and hybrid work. | Free |
+| [Adzuna](https://developer.adzuna.com/) | Jobs at local employers in any US or Canadian city, within a distance you choose. The best source for on-site and hybrid work. | Free |
 | [USAJOBS](https://developer.usajobs.gov/) | US federal government jobs open to the public: remote jobs nationwide, plus hybrid and on-site jobs within your distance. Telework-eligible jobs count as hybrid. If you pick a state under **Government jobs** in Settings, federal jobs anywhere in that state are searched too. You apply on USAJOBS, which signs you in with Login.gov. **Off until you set it up** with your own free key: see [Setting up USAJOBS](#setting-up-usajobs-federal-jobs). | Free, needs setup |
 | State and city government boards: StateJobsNY and NYC Jobs (New York), and the Workday career sites of Maine, Nebraska, North Carolina, Oklahoma and Oregon | Government jobs in the state you pick from the **Government jobs** menu in Settings. These show even outside your usual area. NYC Jobs leaves out postings open only to City employees or exam lists, and (unless you live in New York City) ones that require NYC residency. Most other states post on GovernmentJobs.com, whose terms forbid automated searching, so only federal jobs show for them. | No |
 
@@ -165,6 +165,27 @@ ANTHROPIC_API_KEY=sk-ant-...
 `TZ` is your time zone, so dates and "Posted 5h ago" are right. `ANTHROPIC_API_KEY` turns on Claude-written cover letters. The app is published on `127.0.0.1` only, so other computers can't reach it. In Docker, **Pre-fill application** shows a note instead of opening a browser. **Use on my phone** isn't available in Docker.
 
 To copy your data out, use **Backup and restore** in the Help menu, or run `docker cp job-hunter:/data ./my-data-copy`.
+
+## Jobs in Canada
+
+In **My profile**, **Search for jobs in** can be **The United States**, **Canada**, or **The United States and Canada**. For Canada, remote jobs have to be open to people in Canada, and hybrid and on-site jobs have to be near the area you enter (for example "Toronto, ON"; nearby cities such as Mississauga or Markham count). Adzuna, if you've added a key, searches Canada's job listings too. USAJOBS and the state government boards are US-only, so they're skipped when you search only Canada.
+
+When you search only Canada, pay is shown and compared in Canadian dollars (**CA$**). Otherwise it's in US dollars. Listings paid in the other currency are converted at a rough rate of 1.38 CAD per USD (set `"cad_per_usd"` in `profile.json` to change it). The pay range slider uses the same currency.
+
+## Visa sponsorship (H-1B) and LMIA
+
+If you need a visa or work permit, tick the box in **My profile**, under **Visa or work permit**:
+
+- **I need H-1B visa sponsorship for jobs in the US**
+- **I need an LMIA or Canadian work permit for jobs in Canada**
+
+Both are off by default. With a box ticked, for jobs in that country:
+
+- Jobs whose posting says it won't sponsor ("unable to sponsor visas", "without the need for current or future sponsorship", "no sponsorship"), or that only citizens or permanent residents can apply (or that need a security clearance) are **hidden**. Choose **Show them with a warning tag** to see them anyway, tagged **No sponsorship**.
+- Jobs that say they sponsor ("visa sponsorship available", "H-1B transfers welcome", "LMIA support") get a **Sponsors visas** or **LMIA / work permit support** tag.
+- Pre-fill answers **Yes** when the application asks whether you'll need sponsorship.
+
+Only the posting's own words are read, so most jobs, which don't mention sponsorship, get no tag either way. The word "visa" on its own isn't counted, so card-payment jobs and jobs at Visa Inc. aren't mistaken for sponsorship. Ask the employer if you're unsure.
 
 ## Several people on one computer
 

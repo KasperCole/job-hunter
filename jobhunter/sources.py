@@ -21,7 +21,7 @@ import urllib.request
 
 from . import jobtype
 from .config import UA, load_companies
-from .locations import workplace
+from .locations import countries_of, is_canadian, workplace
 from .resume import US_STATES
 from .matching import title_score
 
@@ -66,11 +66,12 @@ def parse_date(value):
 
 
 def parse_salary(text):
-    """(min, max) yearly USD from text like '$60k - $80k' or '$35/hr'. (None, None) if unclear."""
+    """(min, max) yearly pay from text like '$60k - $80k', '$35/hr' or 'CA$70,000' (US or Canadian dollars;
+    job() works out which). (None, None) if unclear or in another currency."""
     if not text:
         return None, None
-    t = str(text).lower().replace(",", "")
-    if any(c in t for c in ("€", "£", "eur", "gbp", "inr", "₹", "cad", "aud")):
+    t = re.sub(r"\bca?\$", "$", str(text).lower().replace(",", ""))
+    if any(c in t for c in ("€", "£", "eur", "gbp", "inr", "₹", "aud", "a$")):
         return None, None
     nums = []
     for m in re.finditer(r"\$?\s?(\d+(?:\.\d+)?)\s*(k)?", t):
@@ -101,7 +102,20 @@ def job(source, sid, title, company, location, url, apply_url, description, post
         "salary_min": salary[0] or None, "salary_max": salary[1] or None,
         "workplace": workplace(location, desc, workplace_hint),
         "job_type": jobtype.normalize(job_type),
+        "currency": pay_currency(location, desc),
     }
+
+
+CAD_WORDS = re.compile(r"\b(cad|c\$|ca\$|canadian dollars?)(?![a-z])|(?<![a-z])(c|ca)\$", re.I)
+
+
+def pay_currency(location, text=""):
+    """'CAD' for pay in Canadian dollars (it says so, or the job is in Canada), else 'USD'."""
+    if CAD_WORDS.search(pay_line(text) or (text or "")[:4000]):
+        return "CAD"
+    if re.search(r"(?i)\b(usd|us\$|us dollars?)\b", pay_line(text) or ""):
+        return "USD"
+    return "CAD" if is_canadian(location) else "USD"
 
 
 # --------------------------------------------------------------------------- remote-only boards
@@ -150,7 +164,7 @@ def src_himalayas(q):
 
 def src_jobicy(q):
     out = []
-    geo = "&geo=usa" if q["country"].upper() == "US" else ""
+    geo = {("US",): "&geo=usa", ("CA",): "&geo=canada"}.get(tuple(q["countries"]), "")
     for kw in q["keywords"][:5]:
         data = http_json(f"https://jobicy.com/api/v2/remote-jobs?count=50{geo}&tag=" + urllib.parse.quote(kw))
         for j in data.get("jobs", []):
@@ -191,23 +205,30 @@ def src_adzuna(q):
     k = q["keys"]
     if not (k.get("adzuna_app_id") and k.get("adzuna_app_key")):
         return []
-    country = {"US": "us", "GB": "gb", "CA": "ca", "AU": "au", "IN": "in", "DE": "de"}.get(q["country"].upper(), "us")
     out = []
-    for kw in q["keywords"][:6]:
-        params = {"app_id": k["adzuna_app_id"], "app_key": k["adzuna_app_key"], "results_per_page": 50,
-                  "what": kw, "max_days_old": q["max_age_days"], "content-type": "application/json"}
-        if q["location"] and ({"hybrid", "onsite"} & set(q["workplace"])):
-            params["where"] = q["location"]
-            params["distance"] = int(round(q["radius_miles"] * 1.609))
-        elif "remote" in q["workplace"]:
-            params["what"] = kw + " remote"
-        data = http_json(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1?" + urllib.parse.urlencode(params))
-        for j in data.get("results", []):
-            out.append(job("adzuna", j.get("id"), strip_html(j.get("title")),
-                           (j.get("company") or {}).get("display_name"),
-                           (j.get("location") or {}).get("display_name"), j.get("redirect_url"),
-                           j.get("redirect_url"), strip_html(j.get("description")), parse_date(j.get("created")),
-                           (j.get("salary_min"), j.get("salary_max"))))
+    home = "CA" if is_canadian(q["location"]) else "US"
+    for c in q["countries"]:
+        country = {"US": "us", "GB": "gb", "CA": "ca", "AU": "au", "IN": "in", "DE": "de"}.get(c, "us")
+        for kw in q["keywords"][:6]:
+            params = {"app_id": k["adzuna_app_id"], "app_key": k["adzuna_app_key"], "results_per_page": 50,
+                      "what": kw, "max_days_old": q["max_age_days"], "content-type": "application/json"}
+            if q["location"] and ({"hybrid", "onsite"} & set(q["workplace"])) and c == home:
+                params["where"] = q["location"]
+                params["distance"] = int(round(q["radius_miles"] * 1.609))
+            elif "remote" in q["workplace"]:
+                params["what"] = kw + " remote"
+            else:
+                continue
+            data = http_json(f"https://api.adzuna.com/v1/api/jobs/{country}/search/1?" + urllib.parse.urlencode(params))
+            for j in data.get("results", []):
+                loc = (j.get("location") or {}).get("display_name") or ""
+                if c == "CA" and not is_canadian(loc):
+                    loc = f"{loc}, Canada".lstrip(", ")
+                item = job("adzuna", j.get("id"), strip_html(j.get("title")), (j.get("company") or {}).get("display_name"),
+                           loc, j.get("redirect_url"), j.get("redirect_url"), strip_html(j.get("description")),
+                           parse_date(j.get("created")), (j.get("salary_min"), j.get("salary_max")))
+                item["currency"] = "CAD" if c == "CA" else "USD"
+                out.append(item)
     return out
 
 
@@ -488,7 +509,7 @@ def query_from_profile(profile):
     loc = s.get("location") or ", ".join(x for x in (profile.get("city"), profile.get("state")) if x)
     kws = [k for k in (s.get("keywords") or profile.get("target_titles") or []) if k.strip()]
     return {"keywords": kws, "location": loc, "workplace": s.get("workplace") or ["remote"],
-            "country": s.get("remote_country") or "US", "radius_miles": int(s.get("radius_miles") or 30),
+            "country": s.get("remote_country") or "US", "countries": countries_of(s.get("remote_country")), "radius_miles": int(s.get("radius_miles") or 30),
             "max_age_days": int(s.get("max_age_days") or 30), "keys": profile.get("api_keys") or {},
             "gov_state": (s.get("gov_state") or "").upper()}
 
@@ -509,11 +530,12 @@ def fetch_all(profile, log=print, on_start=None, on_result=None, budget=None, cl
     tasks += [("The Muse", src_themuse, q)]
     if q["keys"].get("adzuna_app_id"):
         tasks.append(("Adzuna", src_adzuna, q))
-    if q["keys"].get("usajobs_enabled") and q["keys"].get("usajobs_key"):
+    if q["keys"].get("usajobs_enabled") and q["keys"].get("usajobs_key") and "US" in q["countries"]:
         tasks.append(("USAJOBS", src_usajobs, q))
     targets = profile.get("target_titles") or q["keywords"]
     from . import government    # state/city government boards for the state picked in Settings
-    tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
+    if "US" in q["countries"]:
+        tasks += [(name, lambda fn: fn(), fn) for name, fn in government.tasks(profile, targets)]
     tasks += [(f"Greenhouse/{b}", src_greenhouse, b) for b in comps.get("greenhouse", [])]
     tasks += [(f"Lever/{c}", src_lever, c) for c in comps.get("lever", [])]
     tasks += [(f"Ashby/{b}", src_ashby, b) for b in comps.get("ashby", [])]

@@ -9,6 +9,7 @@ import re
 from . import config
 from . import jobtype
 from . import skills as sk
+from . import workauth
 from .locations import is_local, remote_ok_for
 
 STOP = {"and", "of", "the", "for", "in", "to", "a", "an", "&", "/", "-", "with", "at", "on"}
@@ -91,6 +92,8 @@ def score_job(j, profile, rlow):
             reasons.append(f"{wp} in {j.get('location')} (government jobs state)")
         else:
             return None
+    if workauth.hide(j, profile):
+        return None     # says it won't sponsor the visa or permit you need
     # title
     targets = list(dict.fromkeys((profile.get("target_titles") or []) + (s.get("keywords") or [])))
     tpts, tmatch = title_score(title, targets)
@@ -139,7 +142,7 @@ def score_job(j, profile, rlow):
             return None
         if smin and hourly and smin / per >= hourly:
             score += 10
-            reasons.append(f"pay ${smin / per:,.2f}+/hr")
+            reasons.append(f"pay {config.MONEY}{smin / per:,.2f}+/hr")
     elif floor and smax and smax < floor:
         return None
     cap = config.pay_cap(profile)
@@ -149,10 +152,10 @@ def score_job(j, profile, rlow):
         return None  # even the lowest listed pay is above your maximum
     elif smin and floor and smin >= floor:
         score += 10
-        reasons.append(f"pay ${int(smin):,}+")
+        reasons.append(f"pay {config.MONEY}{int(smin):,}+")
     elif smax and (not floor or smax >= floor):
         score += 5
-        reasons.append(f"pay up to ${int(smax):,}")
+        reasons.append(f"pay up to {config.MONEY}{int(smax):,}")
     if j.get("source") in ("greenhouse", "lever", "ashby"):
         score += 5
         reasons.append("apply on company site")

@@ -30,6 +30,11 @@ SECTIONS = [
         ("Part-time / Contract tag", "After the other tags",
          "The job is part-time, or a contract, temporary or freelance job. Full-time jobs have no tag. Choose which job "
          "types you see under Job types in My profile."),
+        ("Sponsors visas / LMIA support", "After the other tags, only if you ticked a visa box in My profile",
+         "The posting says the company sponsors work visas (US jobs) or supports an LMIA or work permit (Canadian jobs)."),
+        ("No sponsorship", "After the other tags, only if you ticked a visa box and chose to see these jobs",
+         "The posting says it won't sponsor a visa or work permit, or that only citizens or permanent residents can "
+         "apply. Unless you chose to see them, these jobs are hidden instead."),
         ("Details line", "Under the title", "Company, location, pay if listed, and the site it came from."),
         ("Why line", "Under the details",
          "The reasons behind the Match score, such as a title that fits your target roles or pay that meets your minimum."),
