@@ -94,16 +94,89 @@ def browser_profile_dir(n=""):
     return config.path("browser-profile" + n)
 
 
+def _browser_name(text):
+    t = (text or "").lower()
+    for key, name in (("firefox", "firefox"), ("chrome", "chrome"), ("msedge", "msedge"), ("edge", "msedge")):
+        if key in t:
+            return name
+    return ""
+
+
+def default_browser():
+    """'firefox', 'chrome', 'msedge', or '' (unknown) from your computer's default web browser."""
+    try:
+        if sys.platform == "win32":
+            import winreg
+            key = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                return _browser_name(winreg.QueryValueEx(k, "ProgId")[0])
+        if sys.platform == "darwin":
+            import plistlib
+            plist = os.path.expanduser("~/Library/Preferences/com.apple.LaunchServices/"
+                                       "com.apple.launchservices.secure.plist")
+            with open(plist, "rb") as f:
+                for h in plistlib.load(f).get("LSHandlers", []):
+                    if h.get("LSHandlerURLScheme") in ("https", "http"):
+                        return _browser_name(h.get("LSHandlerRoleAll"))
+            return ""
+        import subprocess
+        out = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True,
+                             text=True, timeout=5).stdout
+        return _browser_name(out)
+    except Exception:
+        return ""
+
+
+def _launch_firefox(pw, errors):
+    """Playwright's own Firefox build (it can't drive the copy of Firefox you installed yourself).
+    Downloads it the first time it's needed. Returns None if it can't start."""
+    import subprocess
+    installed = False
+    for prof in (browser_profile_dir("-firefox"), browser_profile_dir("-firefox-2")):
+        for _ in range(2):
+            try:
+                return pw.firefox.launch_persistent_context(prof, headless=False, no_viewport=True)
+            except Exception as e:
+                text = str(e)
+                if not installed and ("Executable doesn't exist" in text or "playwright install" in text):
+                    installed = True
+                    print("Getting Firefox for Job Hunter (one-time download, about a minute)...")
+                    try:
+                        subprocess.run([sys.executable, "-m", "playwright", "install", "firefox"],
+                                       check=True, timeout=600)
+                        continue
+                    except Exception as ie:
+                        errors.append(f"firefox install: {ie}")
+                        return None
+                errors.append(f"firefox: {text.splitlines()[0][:120] if text else repr(e)}")
+                break
+    return None
+
+
 def launch_browser(pw):
-    """Prefer the installed Chrome or Edge; fall back to Playwright's Chromium."""
+    """Open a normal, resizable window in the same browser as your default: Firefox, Chrome or Edge.
+    If the default is something else, or won't start, try Firefox, Chrome, Edge, then Playwright's
+    Chromium. no_viewport lets the page follow the window size instead of being locked at 1280x720."""
     errors = []
+    pick = default_browser()
+    if pick in ("", "firefox"):
+        ctx = _launch_firefox(pw, errors)
+        if ctx:
+            return ctx
+    order = [pick] if pick in ("chrome", "msedge") else []
+    order += [c for c in ("chrome", "msedge") if c not in order] + [None]
     for prof in (browser_profile_dir(), browser_profile_dir("-2")):
-        for channel in ("chrome", "msedge", None):
+        for channel in order:
             try:
                 kw = {"channel": channel} if channel else {}
-                return pw.chromium.launch_persistent_context(prof, headless=False, **kw)
+                return pw.chromium.launch_persistent_context(prof, headless=False, no_viewport=True,
+                                                             args=["--start-maximized"], **kw)
             except Exception as e:
                 errors.append(f"{channel or 'chromium'}: {str(e).splitlines()[0][:120]}")
+    if pick in ("chrome", "msedge"):
+        ctx = _launch_firefox(pw, errors)
+        if ctx:
+            return ctx
     raise RuntimeError("Couldn't start a browser. " + " | ".join(errors))
 
 
@@ -131,7 +204,7 @@ def fill(job_id, profile):
         from playwright.sync_api import sync_playwright
     except ImportError:
         print("Playwright isn't installed, so I'll just open the page.\n"
-              "To turn on pre-filling: pip install playwright && python -m playwright install chromium")
+              "To turn on pre-filling: pip install playwright && python -m playwright install firefox chromium")
         webbrowser.open(row["apply_url"])
         return
     resumes = profile.get("resumes") or []

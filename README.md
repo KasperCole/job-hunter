@@ -79,8 +79,10 @@ Then download this project (green **Code** button, then **Download ZIP**, then u
 
 ```
 pip install -r requirements.txt
-python -m playwright install chromium
+python -m playwright install firefox
 ```
+
+Pre-fill opens applications in a normal, resizable window of your default browser. Chrome and Edge are used as installed. For Firefox, Job Hunter uses Playwright's own copy of Firefox, because Playwright can't control the Firefox you installed yourself. The command above gets that copy, and the app also downloads it the first time it needs it.
 
 On a Mac, use `pip3` and `python3`. The extras are optional: without them the app still finds and scores jobs, but it can't read PDF resumes, pre-fill forms, or use Claude for cover letters.
 
