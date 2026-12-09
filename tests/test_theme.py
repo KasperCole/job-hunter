@@ -24,7 +24,18 @@ class ThemeTests(unittest.TestCase):
         page = web.shell("Job Hunter", "<p>hi</p>", search=False)
         head = page.split("</head>")[0]
         self.assertIn("localStorage.getItem(K)", head)  # applied before the page is drawn
-        self.assertIn('id="jh-theme"', page)
+        self.assertIn("jh-thememenu", page)
+        for name in ("Dark", "Light", "Auto"):
+            self.assertIn(f"<b>{name}</b>", page)
+        self.assertNotIn('id="jh-theme"', page)  # the old label + separate select is gone
+
+    def test_help_and_tips_at_right_end_of_top_menu(self):
+        page = web.shell("Job Hunter", "<p>hi</p>")
+        nav = page.split("<nav", 1)[1].split("</nav>", 1)[0]
+        self.assertIn('class="tipsbar"', nav)
+        self.assertLess(nav.index("My profile"), nav.index('class="tipsbar"'))
+        bar = nav.split('class="tipsbar"', 1)[1]
+        self.assertLess(bar.index("<summary>Help</summary>"), bar.index("Show tips"))
 
 
 if __name__ == "__main__":

@@ -86,19 +86,24 @@ THEME_CSS = (":root{" + LIGHT + "}\n"
              + _dark(":root[data-theme=dark]") + "\n")
 
 # Runs in <head> before the page is drawn, so a saved choice never flashes the wrong colours. It then adds
-# the Theme menu (Auto / Light / Dark) to the top menu of every page. Other open tabs follow along.
+# the Theme dropdown (Dark / Light / Auto, current choice ticked) to the top menu of every page, just before
+# Help and Show tips. Other open tabs follow along.
 THEME_JS = """<script>(function(){var K='jh-theme',d=document.documentElement;
 function get(){try{var v=localStorage.getItem(K);return v==='light'||v==='dark'?v:'';}catch(e){return '';}}
 function use(v){if(v)d.setAttribute('data-theme',v);else d.removeAttribute('data-theme');}
+function mark(){var v=get();document.querySelectorAll('.jh-thememenu a[data-v]').forEach(function(a){var on=a.getAttribute('data-v')===v;
+a.classList.toggle('on',on);a.setAttribute('aria-checked',on?'true':'false');});}
 use(get());
-addEventListener('storage',function(e){if(e.key===K){use(get());var s=document.getElementById('jh-theme');if(s)s.value=get();}});
+addEventListener('storage',function(e){if(e.key===K){use(get());mark();}});
 document.addEventListener('DOMContentLoaded',function(){var n=document.querySelector('header nav');if(!n)return;
-var l=document.createElement('label');l.className='theme';
-l.title='Auto matches your computer\\'s light or dark setting. Your choice is remembered in this browser.';
-l.innerHTML='Theme <select id="jh-theme"><option value="">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>';
-var s=l.querySelector('select');s.value=get();
-s.onchange=function(){var v=s.value;use(v);try{if(v)localStorage.setItem(K,v);else localStorage.removeItem(K);}catch(e){}};
-n.appendChild(l);});})();</script>"""
+var t=document.createElement('details');t.className='navmenu jh-thememenu';
+t.innerHTML='<summary>Theme</summary><div class="menu" role="menu">'
++'<a href="#" role="menuitemradio" data-v="dark"><b>Dark</b><small>Light text on a dark background</small></a>'
++'<a href="#" role="menuitemradio" data-v="light"><b>Light</b><small>Dark text on a light background</small></a>'
++'<a href="#" role="menuitemradio" data-v=""><b>Auto</b><small>Matches your computer\\'s light or dark setting</small></a></div>';
+t.querySelectorAll('a[data-v]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();var v=a.getAttribute('data-v');
+use(v);try{if(v)localStorage.setItem(K,v);else localStorage.removeItem(K);}catch(x){}mark();t.open=false;});});
+n.insertBefore(t,n.querySelector('.tipsbar'));mark();});})();</script>"""
 
 CSS = THEME_CSS + payrange.PAY_RANGE_CSS + """
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -136,8 +141,9 @@ table.heat td a{color:var(--ink);text-decoration:none;display:block}.bar{height:
 h3.sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 -4px}
 .filters{display:flex;gap:6px 28px;flex-wrap:wrap}.filters nav{margin:8px 0 4px}
 .frow{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;margin:6px 0}
-nav label.theme{display:inline-flex;gap:6px;align-items:center;margin:0 0 0 4px;font-size:13px;color:var(--mute)}
-nav label.theme select{width:auto;padding:3px 8px;font-size:13px;border-radius:999px;background:var(--card)}
+details.jh-thememenu{margin-left:10px}details.jh-thememenu .menu{left:auto;right:0;width:min(240px,calc(100vw - 32px))}
+details.jh-thememenu .menu a b::before{content:"\\2713";display:inline-block;width:1.3em;color:var(--acc);visibility:hidden}
+details.jh-thememenu .menu a.on b::before{visibility:visible}details.jh-thememenu .menu small{padding-left:1.55em}
 """
 
 
@@ -208,9 +214,9 @@ SKILLS_MENU = ('<details class="navmenu" data-tour="skills-menu"><summary>Skills
                '<a href="/skills/pick"><b>My skills checklist</b><small>Tick the skills you have; they drive Match and Fit</small></a>'
                '</div></details>')
 
-MENU_JS = """<script>(function(){var m=document.querySelectorAll('details.navmenu');
-document.addEventListener('click',function(e){m.forEach(function(d){if(d.open&&!d.contains(e.target))d.open=false;});});
-document.addEventListener('keydown',function(e){if(e.key==='Escape')m.forEach(function(d){if(d.open){d.open=false;d.querySelector('summary').focus();}});});
+MENU_JS = """<script>(function(){function m(){return document.querySelectorAll('details.navmenu');}
+document.addEventListener('click',function(e){m().forEach(function(d){if(d.open&&!d.contains(e.target))d.open=false;});});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')m().forEach(function(d){if(d.open){d.open=false;d.querySelector('summary').focus();}});});
 })();</script>"""
 
 
@@ -226,8 +232,8 @@ def shell(title, body, refresh=False, search=True, page=None):
            f'<style>{CSS}{guide.CSS}{skillpick.PICK_CSS}{scoring_help.CSS}{wizard.CSS}{freshness.CSS}{ghost.CSS}{glossary.CSS}{stats.CSS}{backup.CSS}{company.CSS}{offers.CSS}{impact.CSS}{phone.CSS}{learn.CSS}{week.CSS}{verify.CSS}{jobtype.CSS}{workauth.CSS}</style></head><body class="{"tips" if show_tips else ""}"><div class="wrap">'
            f'<header><h1><a href="/" style="text-decoration:none">Job Hunter</a></h1>'
            f'<nav style="margin:0" data-tour="nav"><a href="/">Jobs</a><a href="/progress">Progress</a><a href="/offers">Offers</a>'
-           f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a></nav></header>'
-           f'{guide.tips_bar(show_tips) if p else ""}'
+           f'{SKILLS_MENU}<a href="/answers">Answers</a><a href="/settings#resumes">Resumes</a><a href="/settings">My profile</a>'
+           f'{guide.tips_bar(show_tips) if p else ""}</nav></header>'
            f'{search_bar() if search else ""}{body}</div>{tour}{MENU_JS}</body></html>')
     return guide.add_tips(out)
 
