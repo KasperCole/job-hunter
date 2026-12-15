@@ -44,6 +44,7 @@ DEFAULT_PROFILE = {
     "needs_h1b": False,           # I need H-1B visa sponsorship for US jobs (see workauth.py)
     "needs_lmia": False,          # I need an LMIA / Canadian work permit for jobs in Canada
     "sponsor_filter": "hide",     # jobs that say they won't sponsor: "hide" them or "flag" them with a tag
+    "sponsors_only": False,       # show only jobs whose posting says it sponsors a visa / work permit
     "notice_period": "",
     "timezone": "",
     "resumes": [],                # [{"label": "Nursing", "file": "resumes/x.docx", "titles": ["Registered Nurse"]}]

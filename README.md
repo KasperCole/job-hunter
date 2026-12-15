@@ -186,6 +186,7 @@ Both are off by default. With a box ticked, for jobs in that country:
 - Jobs whose posting says it won't sponsor ("unable to sponsor visas", "without the need for current or future sponsorship", "no sponsorship"), or that only citizens or permanent residents can apply (or that need a security clearance) are **hidden**. Choose **Show them with a warning tag** to see them anyway, tagged **No sponsorship**.
 - Jobs that say they sponsor ("visa sponsorship available", "H-1B transfers welcome", "LMIA support") get a **Sponsors visas** or **LMIA / work permit support** tag.
 - Pre-fill answers **Yes** when the application asks whether you'll need sponsorship.
+- **Show only jobs that say they sponsor a visa or work permit** (off by default) narrows the job list to postings that say they sponsor. Jobs that don't mention sponsorship are hidden too, so the list gets much shorter. It works on its own, without ticking the H-1B or LMIA box, and nothing is deleted: untick it and every job is back.
 
 Only the posting's own words are read, so most jobs, which don't mention sponsorship, get no tag either way. The word "visa" on its own isn't counted, so card-payment jobs and jobs at Visa Inc. aren't mistaken for sponsorship. Ask the employer if you're unsure.
 

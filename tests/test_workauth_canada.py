@@ -100,5 +100,28 @@ class CanadaTests(unittest.TestCase):
         self.assertEqual(config.convert_pay(50000, "USD", us), 50000)
 
 
+class SponsorsOnlyTests(unittest.TestCase):
+    JOBS = [{"title": "Support Engineer", "location": "Remote, US", "description": "We will sponsor H-1B visas."},
+            {"title": "Support Engineer", "location": "Remote, US", "description": "We are unable to sponsor visas."},
+            {"title": "Support Engineer", "location": "Remote, US", "description": "Great benefits."},
+            {"title": "Support Analyst", "location": "Toronto, ON", "description": "We support LMIA applications."}]
+
+    def test_off_by_default_keeps_everything(self):
+        rows, hidden = workauth.keep_sponsoring(self.JOBS, profile())
+        self.assertEqual((len(rows), hidden), (4, 0))
+        self.assertFalse(config.DEFAULT_PROFILE["sponsors_only"])
+
+    def test_on_keeps_only_sponsoring_jobs(self):
+        rows, hidden = workauth.keep_sponsoring(self.JOBS, profile(sponsors_only=True))
+        self.assertEqual([r["description"] for r in rows], ["We will sponsor H-1B visas.", "We support LMIA applications."])
+        self.assertEqual(hidden, 2)
+
+    def test_switch_tags_without_the_h1b_box_and_does_not_hide_at_search(self):
+        p = profile(sponsors_only=True)
+        self.assertIn("Sponsors visas", workauth.tag(self.JOBS[0], p))
+        self.assertFalse(workauth.hide(self.JOBS[1], p))
+        self.assertTrue(workauth.hide(self.JOBS[1], profile(needs_h1b=True)))
+
+
 if __name__ == "__main__":
     unittest.main()
