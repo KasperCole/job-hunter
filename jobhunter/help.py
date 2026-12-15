@@ -193,10 +193,10 @@ body.tips [data-tip]:hover::after,body.tips [data-tip]:focus-visible::after{cont
 width:max-content;max-width:260px;white-space:normal;background:var(--ink);color:var(--bg);font:400 12.5px/1.4 system-ui,sans-serif;
 padding:6px 9px;border-radius:6px;z-index:50;pointer-events:none;text-align:left;box-shadow:0 2px 8px rgba(0,0,0,.2)}
 header nav [data-tip]:hover::after,header nav [data-tip]:focus-visible::after,.tip-r:hover::after{left:auto;right:0}
-.tipsbar{display:flex;gap:12px;align-items:center;justify-content:flex-end;font-size:13px;color:var(--mute);margin:6px 0 0}
+.tipsbar{display:flex;gap:12px;align-items:center;justify-content:flex-end;font-size:13px;color:var(--mute);margin:0}
 .tipsbar label{display:inline-flex;gap:5px;align-items:center;margin:0;color:var(--mute);font-size:13px;cursor:pointer}
 .tipsbar button{font-size:13px;padding:3px 10px}
-.tipsbar details.navmenu summary{font-size:13px;padding:3px 10px}.tipsbar details.navmenu .menu{left:auto;right:0;text-align:left}
+.tipsbar details.navmenu .menu{left:auto;right:0;text-align:left}
 /* The tour dims the whole page except the part it's explaining: a see-through box over that part,
    with a huge dark shadow around it. It's a separate fixed layer, so it works wherever the part sits. */
 #tourhole{position:fixed;z-index:56;border-radius:10px;pointer-events:none;box-shadow:0 0 0 200vmax rgba(0,0,0,.6);
@@ -284,10 +284,11 @@ HELP_MENU = ('<details class="navmenu" data-tour="help"><summary>Help</summary><
 
 
 def tips_bar(show_tips):
-    return (f'<div class="tipsbar" data-tour="tips"><form method="post" action="/tips" class="inline">'
+    # Sits at the right end of the top menu: Help, then the Show tips box.
+    return (f'<div class="tipsbar" data-tour="tips">{HELP_MENU}<form method="post" action="/tips" class="inline">'
             f'<input type="hidden" name="on" value="{"" if show_tips else "1"}">'
             f'<label><input type="checkbox"{" checked" if show_tips else ""} onchange="this.form.submit()">'
-            f' Show tips</label><noscript><button>Save</button></noscript></form>{HELP_MENU}</div>')
+            f' Show tips</label><noscript><button>Save</button></noscript></form></div>')
 
 
 def tour_script(page, auto):
