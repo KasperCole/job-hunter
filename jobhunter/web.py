@@ -438,12 +438,14 @@ allow automated searching, so only their federal jobs show.</p></div>
 <div><label>Need visa sponsorship?</label>{yn("needs_sponsorship", p.get("needs_sponsorship"))}</div></div>
 <h3 class="sec" id="work-permit">Visa or work permit</h3>
 <div class="checks" style="margin-top:12px"><label><input type="checkbox" name="needs_h1b" value="1"{" checked" if p.get("needs_h1b") else ""}> I need H-1B visa sponsorship for jobs in the US</label>
-<label><input type="checkbox" name="needs_lmia" value="1"{" checked" if p.get("needs_lmia") else ""}> I need an LMIA or Canadian work permit for jobs in Canada</label></div>
+<label><input type="checkbox" name="needs_lmia" value="1"{" checked" if p.get("needs_lmia") else ""}> I need an LMIA or Canadian work permit for jobs in Canada</label>
+<label><input type="checkbox" name="sponsors_only" value="1"{" checked" if p.get("sponsors_only") else ""}> Show only jobs that say they sponsor a visa or work permit</label></div>
 <label for="sponsor_filter">Jobs that say they won't sponsor, or are only for citizens or permanent residents</label>
 <select id="sponsor_filter" name="sponsor_filter">{"".join(f'<option value="{v}"{" selected" if (p.get("sponsor_filter") or "hide") == v else ""}>{lab}</option>' for v, lab in (("hide", "Hide them"), ("flag", "Show them with a warning tag")))}</select>
 <p class="mute">When a box is ticked, jobs in that country that say they sponsor get a tag, and pre-fill answers
 <b>Yes</b> when an application there asks if you'll need sponsorship. Only the posting's own words are read, so jobs that
-don't mention it aren't tagged.</p></div>
+don't mention it aren't tagged. <b>Show only jobs that say they sponsor</b> hides every other job from your list,
+including the many that don't mention sponsorship; untick it to see them again.</p></div>
 
 <details class="card"><summary><b>Optional: more job sources (free API keys)</b></summary>
 <p class="mute">Adzuna covers jobs at local employers in any US city, which is the best source for on-site and hybrid roles.
@@ -516,6 +518,7 @@ def save_settings_form(p, f):
                 "work_authorized", "needs_sponsorship"):
         p[key] = (f.get(key) or [""])[0].strip()
     p["needs_h1b"], p["needs_lmia"] = "needs_h1b" in f, "needs_lmia" in f
+    p["sponsors_only"] = "sponsors_only" in f
     p["sponsor_filter"] = "flag" if (f.get("sponsor_filter") or [""])[0] == "flag" else "hide"
     p["years_experience"] = num((f.get("years_experience") or [""])[0])
     p["target_titles"] = split_lines((f.get("target_titles") or [""])[0])
@@ -676,6 +679,7 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
     if terms:          # keywords: any of the comma-separated words in the title, company or location
         rows = [r for r in rows if any(t in " ".join(str(r[c] or "") for c in ("title", "company", "location")).lower()
                                        for t in terms)]
+    rows, not_sponsoring = workauth.keep_sponsoring(rows, p)
     days_of = lambda r: freshness.age(r)[0]
     if sort == "fresh":
         rows = sorted(rows, key=lambda r: (days_of(r) if days_of(r) is not None else 999, -r["score"]))
@@ -707,6 +711,10 @@ def list_page(p, status, wp="", min_fit=0, sort="match", flash="", miss="", fres
                  f'resume. <a href="{link(miss="")}">Show all</a></p>')
     if fresh:
         filt += f'<p class="mute">Showing only jobs found in the last 24 hours. <a href="{link(new="")}">Show all</a></p>'
+    if workauth.sponsors_only(p):
+        filt += (f'<p class="mute">Showing only jobs that say they sponsor a visa or work permit '
+                 f'({not_sponsoring} other job{"s" if not_sponsoring != 1 else ""} hidden). '
+                 f'<a href="/settings#work-permit">Change in My profile</a></p>')
     back = link()
     dups, seen_on = stats.dup_index(con, company_key), stats.sighting_counts(con)
     cards = []

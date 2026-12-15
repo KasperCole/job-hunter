@@ -5,6 +5,10 @@ Both boxes in My profile are off by default. When one is on, jobs in that countr
 and jobs that say they do sponsor get a tag. Pre-fill answers "Yes" to "Will you need sponsorship?" on jobs in
 a country whose box is on.
 
+A separate "Show only jobs that say they sponsor" switch (sponsors_only, off by default) narrows the job list to
+postings that say they sponsor; jobs that say nothing about it are left out too. It only filters what's shown, so
+turning it off brings every job back.
+
 Everything here reads the posting's own words, so a job that doesn't mention sponsorship isn't tagged either way.
 """
 import re
@@ -85,18 +89,43 @@ def read(text, country):
     return None
 
 
-def verdict(job, profile):
-    """(country, 'no'/'yes'/None) for a job, or (country, None) when that country's box is off."""
+def _read_job(job):
     country = job_country(job.get("location") or "")
-    if not needs(profile, country):
-        return country, None
     return country, read(f"{job.get('title') or ''}. {job.get('description') or ''}", country)
+
+
+def sponsors_only(profile):
+    """Is the "Show only jobs that say they sponsor" switch on?"""
+    return bool((profile or {}).get("sponsors_only"))
+
+
+def verdict(job, profile):
+    """(country, 'no'/'yes'/None) for a job, or (country, None) when that country's box and the switch are off."""
+    country = job_country(job.get("location") or "")
+    if not needs(profile, country) and not sponsors_only(profile):
+        return country, None
+    return _read_job(job)
+
+
+def says_sponsors(job):
+    """True when the posting says it sponsors a work visa or permit (whatever the profile says)."""
+    return _read_job(job)[1] == "yes"
+
+
+def keep_sponsoring(rows, profile):
+    """(rows to show, how many were left out): every row when the switch is off, else only jobs that say they sponsor."""
+    if not sponsors_only(profile):
+        return rows, 0
+    kept = [r for r in rows if says_sponsors(dict(r))]
+    return kept, len(rows) - len(kept)
 
 
 def hide(job, profile):
     """True when a job should be left out: it says no sponsorship, and you chose to hide those."""
-    country, v = verdict(job, profile)
-    return v == "no" and (profile or {}).get("sponsor_filter", "hide") != "flag"
+    country = job_country(job.get("location") or "")
+    if not needs(profile, country):
+        return False
+    return _read_job(job)[1] == "no" and (profile or {}).get("sponsor_filter", "hide") != "flag"
 
 
 def tag(job, profile):
